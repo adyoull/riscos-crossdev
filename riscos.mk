@@ -39,7 +39,13 @@ RISCOS_LDFLAGS ?= -static
 # directory (checks/check-mixed-package.sh says which). -rpath-link lets ld
 # find them when it links the program.
 RISCOS_MIXED_STUBS ?= $(RISCOS_TOOLCHAIN)/$(RISCOS_HOST)/lib/mixed-stubs
-RISCOS_MIXED_LDFLAGS ?= -rdynamic -Wl,-rpath-link=$(RISCOS_MIXED_STUBS)
+# With UnixLib 5.0.3.13 and later (riscos-crossdev 1.15), -u keeps
+# __errno_location in every mixed program, so -rdynamic exports it: shared
+# libraries (riscos-mesa's !MesaLibs) look it up, weakly, to use each
+# thread's own errno on MWC worker cores. 1.14's UnixLib has no
+# __errno_location, so it isn't added there.
+RISCOS_ERRNO_LOCATION := $(shell grep -q __errno_location $(RISCOS_TOOLCHAIN)/$(RISCOS_HOST)/include/errno.h 2>/dev/null && echo -Wl,-u,__errno_location)
+RISCOS_MIXED_LDFLAGS ?= -rdynamic -Wl,-rpath-link=$(RISCOS_MIXED_STUBS) $(RISCOS_ERRNO_LOCATION)
 RISCOS_SO_CFLAGS ?= $(RISCOS_CFLAGS) -fPIC
 RISCOS_SO_LDFLAGS ?= -shared -nodefaultlibs
 RISCOS_SO_LIBS ?= -lgcc

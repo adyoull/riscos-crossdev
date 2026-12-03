@@ -1,5 +1,27 @@
 # Changes
 
+## 1.15-mwc (test toolchains for the MWC work; not releases)
+
+On the `mwc` branch: toolchains with UnixLib 5.0.3.13 release candidates,
+for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
+5.0.3.13.
+
+- **1.15-mwc2: UnixLib 5.0.3.13-rc19** (a thread on another core can grow
+  the heap).
+  - **The GCC 16 toolchain's own libraries are rebuilt** against the new
+    UnixLib headers. In mwc1, `libstdc++.a`, `libstdc++exp.a` and
+    `libstdc++fs.a` were 1.13's and still read the global `errno`
+    (found by Strada).
+  - **`checks/check-old-errno.sh`:** names libraries and objects that
+    refer to the global `errno`, i.e. were built with UnixLib headers from
+    before 5.0.3.13-rc4. On an MWC worker such code reads core 0's errno.
+    `make check` runs it over every library in the toolchain.
+  - **Mixed programs export `__errno_location`:** `RISCOS_MIXED_LDFLAGS`
+    adds `-Wl,-u,__errno_location` when the toolchain's UnixLib has it,
+    so shared libraries (riscos-mesa's) can find it whatever the
+    program's own code uses (asked by riscos-mesa).
+- **1.15-mwc1: UnixLib 5.0.3.13-rc18.**
+
 ## 1.14
 
 - **A new toolchain, 1.14, with UnixLib 5.0.3.12** (was 5.0.3.10), from

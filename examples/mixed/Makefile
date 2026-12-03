@@ -28,6 +28,10 @@ $(OUT)/mixhello: src/main.c src/greet.h $(OUT)/libgreet.so $(RISCOS_TOOLCHAIN)/$
 checks: $(OUT)/mixhello $(OUT)/libgreet.so
 	$(CHECK_ALL) $(OUT)/mixhello
 	$(RCD_DIR)/checks/check-shared-lib.sh $(OUT)/libgreet.so
+	@if [ -n "$(RISCOS_ERRNO_LOCATION)" ]; then \
+	  $(RO_BIN)/$(RISCOS_HOST)-nm -D --defined-only $(OUT)/mixhello | grep -qw __errno_location && \
+	    echo "ok: mixhello exports __errno_location (for shared libraries on MWC workers)" || \
+	    { echo "WRONG: mixhello doesn't export __errno_location"; exit 1; }; fi
 
 # The app: the program stays an ELF file (&E1F, run by !SharedLibs), and
 # the library goes in its lib directory as libgreet/so/1.

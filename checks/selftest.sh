@@ -88,5 +88,14 @@ expect 0 "data alignment: --fix raises its alignment" \
 expect 0 "data alignment: the toolchain's UnixLib and start files (1.12 and earlier fail)" \
   python3 "$HERE/check-data-align.py" "$RISCOS_TOOLCHAIN/$RISCOS_HOST/lib/libunixlib.a" \
     "$RISCOS_TOOLCHAIN/$RISCOS_HOST/lib/crt0.o" "$RISCOS_TOOLCHAIN/$RISCOS_HOST/lib/gcrt0.o"
+if grep -q __errno_location "$RISCOS_TOOLCHAIN/$RISCOS_HOST/include/errno.h"; then
+  printf 'extern int errno;\nint f(void) { return errno; }\n' > "$OUT/olderrno.c"
+  printf '#include <errno.h>\nint f(void) { return errno; }\n' > "$OUT/newerrno.c"
+  $CC -c -o "$OUT/olderrno.o" "$OUT/olderrno.c" && $CC -c -o "$OUT/newerrno.o" "$OUT/newerrno.c"
+  expect 1 "errno: code that reads the global errno (old headers) is reported" "$HERE/check-old-errno.sh" "$OUT/olderrno.o"
+  expect 0 "errno: code built with this toolchain's <errno.h> passes" "$HERE/check-old-errno.sh" "$OUT/newerrno.o"
+fi
+expect 0 "errno: no library in the toolchain reads the global errno (UnixLib 5.0.3.13 and later)" \
+  "$HERE/check-old-errno.sh"
 [ $fails = 0 ] && echo "checks selftest passed"
 exit $fails
