@@ -22,7 +22,7 @@ SRC=${1:-$RISCOS_TOOLCHAIN/arm-riscos-gnueabihf/include/swis.h}
 [ -f "$SRC" ] || { echo "no $SRC (install the toolchain, or name a swis.h)" >&2; exit 2; }
 MD=$HERE/fake_origin.md
 [ -f "$MD" ] || { echo "no $MD: run fake/ports/sync.sh" >&2; exit 2; }
-UL=$(grep -o 'unixlib-riscos-[0-9.]*[0-9]\.diff' "$RISCOS_TOOLCHAIN/BUILDINFO.txt" 2>/dev/null | head -1 |
+UL=$(grep -oE 'unixlib-riscos-[0-9.]*[0-9](-rc[0-9]+)?\.diff' "$RISCOS_TOOLCHAIN/BUILDINFO.txt" 2>/dev/null | head -1 |
      sed 's/^unixlib-riscos-//; s/\.diff$//') || true
 UL=${UL:+UnixLib $UL}
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
