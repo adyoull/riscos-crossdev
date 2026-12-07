@@ -92,7 +92,8 @@ if [ "$WHAT" = all ] || [ "$WHAT" = gcc ]; then
   # static start-up doesn't run their resolvers)
   export ac_cv_func_shl_load=no ac_cv_lib_dld_shl_load=no ac_cv_func_dlopen=yes \
          glibcxx_cv_c99_math_tr1=yes glibcxx_cv_c99_math_funcs=yes \
-         libat_cv_have_ifunc=no
+         libat_cv_have_ifunc=no \
+         libgfor_cv_have_unlink_open_file=no   # (RISC OS can't delete an open file)
   mkdir gcc-build; cd gcc-build
   # Keep build paths out of the libraries' debug information.
   TFLAGS="-O2 -g -fdebug-prefix-map=$TC=/riscos-crossdev"

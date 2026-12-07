@@ -230,6 +230,10 @@ if [ "$WHAT" = all ] || [ "$WHAT" = gcc ]; then
   ( cd "$S" && autogen Makefile.def && autoconf2.69 && AUTOCONF=autoconf2.69 "$H"/reconf-libunixlib \
       && AUTOCONF=autoconf2.69 "$H"/reconf-libstdc++ ) > gcc-autogen.log 2>&1
   mkdir -p "$S"/cross-build; cd "$S"/cross-build
+  # RISC OS can't delete a file that's open: libgfortran must close a file
+  # before it deletes it (CLOSE (STATUS='DELETE'), scratch files).
+  # configure can't test that when cross-compiling, and guesses yes.
+  export libgfor_cv_have_unlink_open_file=no
   CC=gcc CXX=g++ CFLAGS=-O1 CXXFLAGS=-O1 \
   CFLAGS_FOR_TARGET="$TFLAGS" CXXFLAGS_FOR_TARGET="$TFLAGS" \
   ../configure --prefix="$RISCOS_TOOLCHAIN" --target=$T \
