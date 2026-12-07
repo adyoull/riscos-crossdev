@@ -211,6 +211,9 @@ if [ "$WHAT" = all ] || [ "$WHAT" = gcc ]; then
   for f in ctype_base.h ctype_configure_char.cc ctype_inline.h error_constants.h os_defines.h; do
     ln -sf "$H"/libstdc++-v3.config.os.riscos.$f "$S"/libstdc++-v3/config/os/riscos/$f; done
   cp -a "$UL" "$S"/libunixlib
+  # libgomp (OpenMP, 1.15-mwc3): its team's threads ask for MWC's worker
+  # cores, and it counts them (the SolveSpace port's patch, tested on a Pi 4).
+  patch -d "$S" -p1 -s < "$HERE"/libgomp-riscos-mwc-gcc10.2.0.patch
   # gmp/mpfr/mpc in-tree instead of contrib/download_prerequisites
   tar xf "$DL"/gmp_6.2.1+dfsg.orig.tar.xz; tar xf "$DL"/mpfr4_4.1.0.orig.tar.xz
   tar xf "$DL"/mpclib3_1.2.1.orig.tar.gz
@@ -230,10 +233,10 @@ if [ "$WHAT" = all ] || [ "$WHAT" = gcc ]; then
   CC=gcc CXX=g++ CFLAGS=-O1 CXXFLAGS=-O1 \
   CFLAGS_FOR_TARGET="$TFLAGS" CXXFLAGS_FOR_TARGET="$TFLAGS" \
   ../configure --prefix="$RISCOS_TOOLCHAIN" --target=$T \
-    --disable-shared --enable-languages=c,c++ \
+    --disable-shared --enable-languages=c,c++,fortran \
     --enable-threads=posix --enable-sjlj-exceptions=no --enable-__cxa_atexit \
     --enable-c99 --enable-cmath --disable-libstdcxx-pch --disable-libquadmath \
-    --disable-nls --disable-tls --disable-libssp --disable-libgomp --disable-libitm \
+    --disable-nls --disable-tls --disable-libssp --enable-libgomp --disable-libitm \
     --disable-lto --disable-multilib \
     --with-pkgversion='GCCSDK GCC 10.2.0 Release 2 (riscos-crossdev)' \
     --with-bugurl=http://gccsdk.riscos.info/ --with-abi=aapcs-linux \
@@ -252,9 +255,13 @@ if [ "$WHAT" = all ]; then
   log "smoke test"
   printf '#include <stdio.h>\nint main(void){puts("hi");return 0;}\n' > hello.c
   printf '#include <iostream>\nint main(){std::cout<<"hi"<<std::endl;}\n' > hello.cc
+  printf 'program hello\n  print *, "hi", 1.5d0\nend program hello\n' > hello.f90
+  printf '#include <omp.h>\n#include <stdio.h>\nint main(void){int n=0;\n#pragma omp parallel reduction(+:n)\nn++;\nprintf("%%d\\n",n);return 0;}\n' > hello-omp.c
   $T-gcc -static -O2 hello.c -o hello-c
   $T-g++ -static -O2 hello.cc -o hello-cc
+  $T-gfortran -static -O2 hello.f90 -o hello-f
+  $T-gcc -static -O2 -fopenmp hello-omp.c -o hello-omp
   elf2aif -e hello-c hello-c,ff8 >/dev/null
-  ls -l hello-c hello-cc hello-c,ff8
+  ls -l hello-c hello-cc hello-f hello-omp hello-c,ff8
   log "done: $RISCOS_TOOLCHAIN (toolchain/work can be deleted)"
 fi

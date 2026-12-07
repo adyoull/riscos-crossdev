@@ -1,0 +1,72 @@
+diff --git a/libgomp/config/posix/proc.c b/libgomp/config/posix/proc.c
+index 95955cc..1096d4d 100644
+--- a/libgomp/config/posix/proc.c
++++ b/libgomp/config/posix/proc.c
+@@ -42,6 +42,42 @@
+ /* At startup, determine the default number of threads.  It would seem
+    this should be related to the number of cpus online.  */
+ 
++#ifdef __riscos__
++/* RISC OS: UnixLib counts the worker cores only for a program that has
++   asked for all its threads to use them.  libgomp asks for its own threads
++   alone (env.c), so it asks MWC how many worker cores there are itself:
++   they and core 0 are the processors.  Without MWC, or with GOMP_MWC set
++   to 0, there is one.  */
++#include <kernel.h>
++#include <swis.h>
++#include <pthread.h>
++
++static long
++gomp_riscos_procs (void)
++{
++  extern int pthread_attr_setmwc_np (pthread_attr_t *, int)
++    __attribute__ ((weak));
++  static long procs;
++  const char *mwc;
++  int swi = 0, workers = 0;
++
++  if (procs)
++    return procs;
++  procs = 1;
++  mwc = getenv ("GOMP_MWC");
++  if (!pthread_attr_setmwc_np || (mwc && mwc[0] == '0'))
++    return procs;
++  if (_swix (OS_SWINumberFromString, _IN (1) | _OUT (0), "MWC_Info", &swi)
++      == NULL
++      && _swix (swi | 0x20000, _OUT (1), &workers) == NULL
++      && workers > 0 && workers < 64)
++    procs = workers + 1;
++  return procs;
++}
++#undef sysconf
++#define sysconf(what) gomp_riscos_procs ()
++#endif
++
+ void
+ gomp_init_num_threads (void)
+ {
+diff --git a/libgomp/env.c b/libgomp/env.c
+index 15450d9..c79ad16 100644
+--- a/libgomp/env.c
++++ b/libgomp/env.c
+@@ -2458,6 +2458,20 @@ initialize_env (void)
+   /* Not strictly environment related, but ordering constructors is tricky.  */
+   pthread_attr_init (&gomp_thread_attr);
+ 
++#ifdef __riscos__
++  /* RISC OS: the team's threads ask to run on the worker cores (MWC, through
++     UnixLib 5.0.3.13).  Without MWC, or with GOMP_MWC set to 0, they stay
++     on core 0 as any other thread.  Only libgomp's own threads are marked:
++     the program's other threads are its own business.  */
++  {
++    extern int pthread_attr_setmwc_np (pthread_attr_t *, int)
++      __attribute__ ((weak));
++    const char *mwc = getenv ("GOMP_MWC");
++    if (pthread_attr_setmwc_np && !(mwc && mwc[0] == '0'))
++      pthread_attr_setmwc_np (&gomp_thread_attr, 1);
++  }
++#endif
++
+   if (!(none != NULL && gomp_get_icv_flag (none->flags, GOMP_ICV_STACKSIZE)))
+     {
+       const char *env = getenv ("GOMP_STACKSIZE");
