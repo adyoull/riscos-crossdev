@@ -147,7 +147,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = finish ]; then
     echo
     echo "Sources (sha256):"
     grep -v '^#' "$SRCLIST" | awk 'NF==3 {print "  " $2 "  " $1}'
-    echo "  patches: riscos-gcc16 (Rob Heaton) commit 8d6fffd; crossdev-driver-specs.patch"
+    echo "  patches: riscos-gcc16 (Rob Heaton) commit 8d6fffd; crossdev-*.patch; libgomp-riscos-mwc-gcc16.2.0.patch"
     echo
     echo "Licences: see LICENCES.md and toolchain/gcc16/README.md in the riscos-crossdev repository."
   } > "$P/BUILDINFO.txt"
