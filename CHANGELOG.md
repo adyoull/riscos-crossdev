@@ -6,6 +6,29 @@ On the `mwc` branch: toolchains with UnixLib 5.0.3.13 release candidates,
 for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
 5.0.3.13.
 
+- **1.15-mwc3: UnixLib 5.0.3.13-rc42**, plus Fortran and OpenMP:
+  - **UnixLib rc42:** malloc caches for threads on worker cores (rc25–rc31:
+    CuraEngine on 4 threads 7.26 s → 4.50 s), its own mmap page cache, and
+    `sysconf` no longer declared `const` (rc42: a program that opted in to
+    MWC could still be told 1 core).
+  - **gfortran:** `arm-riscos-gnueabihf-gfortran` and a static
+    `libgfortran.a`, in both toolchains, built against UnixLib like
+    libstdc++ (stack probes, VFPv3, no old `errno`). Asked for by the
+    Octave port. RISC OS can't delete an open file, so libgfortran closes a
+    file before deleting it (`CLOSE (STATUS='DELETE')`, scratch files).
+  - **OpenMP:** libgomp in both toolchains, so `-fopenmp` works out of the
+    box. Its team's threads run on MWC's worker cores, and it counts them
+    (`MWC_Info`); `GOMP_MWC=0` keeps them on core 0. The SolveSpace port's
+    patch and tests (`toolchain/libgomp-riscos-mwc-gcc10.2.0.patch`).
+  - **Shared libraries' global constructors and destructors run:**
+    `RISCOS_SO_LDFLAGS` has `-Wl,-Bsymbolic-functions`, and
+    `checks/check-shared-lib.sh` reports a library whose constructors
+    RISC OS's loader wouldn't run (found by the Octave port).
+  - **Mixed programs:** stand-ins for `libgfortran.so.5` and `libgomp.so.1`.
+  - **GCC 16's GCC and target libraries rebuilt** against rc42's headers
+    (binutils kept from mwc2). Its source is gcc-mirror's
+    `releases/gcc-16.2.0` tag (`git archive`), as ftp.gnu.org couldn't be
+    reached from the build machine; BUILDINFO.txt lists it.
 - **1.15-mwc2: UnixLib 5.0.3.13-rc19** (a thread on another core can grow
   the heap).
   - **The GCC 16 toolchain's own libraries are rebuilt** against the new
