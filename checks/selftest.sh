@@ -115,5 +115,16 @@ if [ -f "$RISCOS_TOOLCHAIN/$RISCOS_HOST/lib/libgomp.a" ]; then
   expect 0 "OpenMP (1.15-mwc3): -fopenmp links a static program, and it passes every check" \
     sh -c "$CC -mfpu=vfpv3 -fstack-clash-protection -fopenmp -static -o '$OUT/omp' '$OUT/omp.c' && '$HERE/check-all.sh' '$OUT/omp'"
 fi
+no_weak_pthreads() {  # fails, naming them, if a toolchain library refers to UnixLib's pthreads weakly
+  local l w bad=0
+  for l in "$RISCOS_TOOLCHAIN/$RISCOS_HOST"/lib/*.a "$RISCOS_TOOLCHAIN"/lib/gcc/$RISCOS_HOST/*/*.a; do
+    [ "$(basename "$l")" = libunixlib.a ] && continue
+    w=$($RISCOS_HOST-nm "$l" 2>/dev/null | awk '$1 == "w" && $2 ~ /^pthread_/ && $2 !~ /_np$/ {print $2}' | sort -u | tr '\n' ' ')
+    [ -n "$w" ] && { echo "$(basename "$l"): $w"; bad=1; }
+  done
+  return $bad
+}
+expect 0 "toolchain (1.15-mwc3): no library refers to UnixLib's pthreads weakly (a static link would leave them null)" \
+  no_weak_pthreads
 [ $fails = 0 ] && echo "checks selftest passed"
 exit $fails

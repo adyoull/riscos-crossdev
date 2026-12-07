@@ -20,6 +20,15 @@ for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
     box. Its team's threads run on MWC's worker cores, and it counts them
     (`MWC_Info`); `GOMP_MWC=0` keeps them on core 0. The SolveSpace port's
     patch and tests (`toolchain/libgomp-riscos-mwc-gcc10.2.0.patch`).
+  - **GCC's thread layer refers to UnixLib's pthreads strongly** (both
+    compilers). GCC's C runtime libraries referred to `pthread_*`
+    weakly, and in a static link a weak reference doesn't pull a function
+    out of `libunixlib.a`. GCC 16's libgfortran called a null
+    `pthread_rwlock_wrlock`, so a `WRITE` to a character variable crashed
+    or quietly ended the program on the Pi. UnixLib always has every
+    pthread function (as glibc 2.34 and later do), so `GTHREAD_USE_WEAK`
+    is 0 on RISC OS, as libstdc++ already had it. A selftest checks that no
+    toolchain library refers to them weakly.
   - **Shared libraries' global constructors and destructors run:**
     `RISCOS_SO_LDFLAGS` has `-Wl,-Bsymbolic-functions`, and
     `checks/check-shared-lib.sh` reports a library whose constructors
