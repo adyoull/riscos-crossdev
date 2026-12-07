@@ -31,7 +31,11 @@ case "$P|$TC|$DL" in *" "*) echo "build.sh: paths must not contain spaces" >&2; 
   { echo "build.sh: needs the default toolchain in $BASE (make prebuilt)" >&2; exit 1; }
 [ "$(cd "$BASE" && pwd)" != "$(mkdir -p "$P" && cd "$P" && pwd)" ] ||
   { echo "build.sh: GCC16_TOOLCHAIN must not be the default toolchain's directory" >&2; exit 1; }
-SOURCES_FILE=$HERE/SOURCES DL=$DL "$TCDIR/fetch.sh" >/dev/null
+# GCC16_SOURCES: another source list (as SOURCES), e.g. a GCC tree taken from
+# gcc-mirror's release tag when ftp.gnu.org can't be reached, or without
+# binutils for a GCC-only rebuild. BUILDINFO.txt lists the one used.
+SRCLIST=${GCC16_SOURCES:-$HERE/SOURCES}
+SOURCES_FILE=$SRCLIST DL=$DL "$TCDIR/fetch.sh" >/dev/null
 mkdir -p "$TC"; cd "$TC"
 log() { echo "=== $* ($(date +%H:%M))"; }
 export PATH="$P/bin:$PATH"
@@ -77,6 +81,8 @@ if [ "$WHAT" = all ] || [ "$WHAT" = gcc ]; then
     for p in "$HERE"/patches/*.patch "$HERE"/patches-cxx/*.patch; do patch -p1 -l -s < "$p"; done
     cp -r "$HERE"/new-files/* "$HERE"/new-files-cxx/* .
     for p in "$HERE"/crossdev-*.patch; do patch -p1 -s < "$p"; done
+    # libgomp's team on MWC's worker cores (1.15-mwc3; the SolveSpace port's)
+    patch -p1 -s < "$HERE"/libgomp-riscos-mwc-gcc16.2.0.patch
     ( cd libstdc++-v3 && PATH=/usr/bin:/bin autoconf2.69 -f )
     tar xf "$DL"/gmp_6.2.1+dfsg.orig.tar.xz && mv gmp-6.2.1* gmp
     tar xf "$DL"/mpfr4_4.1.0.orig.tar.xz && mv mpfr-4.1.0* mpfr
@@ -91,10 +97,10 @@ if [ "$WHAT" = all ] || [ "$WHAT" = gcc ]; then
   # Keep build paths out of the libraries' debug information.
   TFLAGS="-O2 -g -fdebug-prefix-map=$TC=/riscos-crossdev"
   ../gcc-16.2.0/configure --prefix="$P" --target=$T \
-    --enable-languages=c,c++,lto --enable-lto --disable-shared --enable-static \
+    --enable-languages=c,c++,fortran,lto --enable-lto --disable-shared --enable-static \
     --enable-threads=posix --enable-sjlj-exceptions=no --enable-__cxa_atexit --enable-c99 \
     --enable-cmath --disable-libstdcxx-pch --disable-wchar_t --disable-libquadmath --disable-nls --disable-tls \
-    --disable-libssp --disable-libgomp --disable-libitm --enable-libatomic --disable-libsanitizer \
+    --disable-libssp --enable-libgomp --disable-libitm --enable-libatomic --disable-libsanitizer \
     --disable-libvtv --disable-libcc1 --disable-multilib --disable-bootstrap \
     --with-pkgversion='riscos-crossdev GCC 16.2.0' \
     --with-bugurl=https://github.com/adyoull/riscos-crossdev/issues \
@@ -139,7 +145,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = finish ]; then
     grep 'unixlib-riscos-.*\.diff' "$BASE/BUILDINFO.txt" 2>/dev/null || true
     echo
     echo "Sources (sha256):"
-    grep -v '^#' "$HERE/SOURCES" | awk 'NF==3 {print "  " $2 "  " $1}'
+    grep -v '^#' "$SRCLIST" | awk 'NF==3 {print "  " $2 "  " $1}'
     echo "  patches: riscos-gcc16 (Rob Heaton) commit 8d6fffd; crossdev-driver-specs.patch"
     echo
     echo "Licences: see LICENCES.md and toolchain/gcc16/README.md in the riscos-crossdev repository."

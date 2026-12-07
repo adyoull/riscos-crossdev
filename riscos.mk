@@ -47,7 +47,13 @@ RISCOS_MIXED_STUBS ?= $(RISCOS_TOOLCHAIN)/$(RISCOS_HOST)/lib/mixed-stubs
 RISCOS_ERRNO_LOCATION := $(shell grep -q __errno_location $(RISCOS_TOOLCHAIN)/$(RISCOS_HOST)/include/errno.h 2>/dev/null && echo -Wl,-u,__errno_location)
 RISCOS_MIXED_LDFLAGS ?= -rdynamic -Wl,-rpath-link=$(RISCOS_MIXED_STUBS) $(RISCOS_ERRNO_LOCATION)
 RISCOS_SO_CFLAGS ?= $(RISCOS_CFLAGS) -fPIC
-RISCOS_SO_LDFLAGS ?= -shared -nodefaultlibs
+# -Bsymbolic-functions (1.15-mwc3): RISC OS's loader (ld-riscos) runs a
+# library's constructors and destructors before it relocates them against
+# symbols, so a global (exported) one never ran; with this they are
+# relative, and run (found by the Octave port; checks/check-shared-lib.sh
+# reports a library that has them). A library's calls to its own
+# functions also go direct, and the program can't replace them.
+RISCOS_SO_LDFLAGS ?= -shared -nodefaultlibs -Wl,-Bsymbolic-functions
 RISCOS_SO_LIBS ?= -lgcc
 # A shared library from a static archive built -fPIC (riscos-gtk's way: no
 # libtool needed). Arguments: the .so, its SONAME, the archive, and the

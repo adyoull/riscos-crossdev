@@ -40,7 +40,7 @@ $(call RISCOS_SO_FROM_A,libx.so,libx.so.1,libx.a,-L. -lgreet)
 | Variable | Value | What it does |
 |---|---|---|
 | `RISCOS_SO_CFLAGS` | `$(RISCOS_CFLAGS) -fPIC` | Library code that every program can share |
-| `RISCOS_SO_LDFLAGS` | `-shared -nodefaultlibs` | A shared library, with no UnixLib, libstdc++ or libgcc of its own (1.11 had `-nostdlib`) |
+| `RISCOS_SO_LDFLAGS` | `-shared -nodefaultlibs -Wl,-Bsymbolic-functions` | A shared library, with no UnixLib, libstdc++ or libgcc of its own (1.11 had `-nostdlib`; `-Bsymbolic-functions` from 1.15-mwc3, so its global constructors run) |
 | `RISCOS_SO_LIBS` | `-lgcc` | libgcc's helpers, private to the library (C++ libraries need its unwinder) |
 | `RISCOS_MIXED_LDFLAGS` | `-rdynamic -Wl,-rpath-link=$(RISCOS_MIXED_STUBS)` | Link the program dynamically, with UnixLib still linked in |
 | `RISCOS_MIXED_STUBS` | the toolchain's `mixed-stubs` | Stand-ins for GCCSDK-built libraries (below) |
@@ -86,6 +86,24 @@ $(call RISCOS_SO_FROM_A,libx.so,libx.so.1,libx.a,-L. -lgreet)
   has no Thumb-2 form. ARM is this compiler's default; don't add `-mthumb`
   to a library. An application that must be Thumb-2 throughout can't
   be a shared library.
+- **A library's global constructors and destructors** (an exported function
+  marked `__attribute__((constructor))` or `destructor`) didn't run before
+  1.15-mwc3. RISC OS's loader (ld-riscos, in !SharedLibs) runs a library's
+  `.init_array` and `.fini_array` before it applies the relocations
+  against symbols, and a global one's entry is such a relocation
+  (`R_ARM_ABS32`). Static ones, and C++'s static objects, are
+  `R_ARM_RELATIVE` and always ran. From 1.15-mwc3 `RISCOS_SO_LDFLAGS` has
+  `-Wl,-Bsymbolic-functions`, which makes them relative too, and
+  `checks/check-shared-lib.sh` reports a library that still has them
+  (found by the Octave port, with OpenBLAS's `gotoblas_init`). A side
+  effect: the library's calls to its own functions go straight to them,
+  and the program can't replace them.
+- **Fortran and OpenMP (1.15-mwc3):** a mixed program that uses a Fortran
+  or OpenMP library links with `gfortran` (or adds `-lgfortran`) and
+  `-fopenmp`, so libgfortran and libgomp are in the program, and
+  `riscos-mixed-exports` gives the names the library needs. A library
+  built for fully shared programs that needs `libgfortran.so.5` or
+  `libgomp.so.1` gets a stand-in, as for libstdc++.
 - **Don't link a library with `libunixlib.a`.** `-nodefaultlibs` keeps UnixLib
   out of it; with two copies there would be two heaps.
   `checks/check-shared-lib.sh` catches this, and libraries that aren't

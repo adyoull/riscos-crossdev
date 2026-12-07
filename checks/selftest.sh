@@ -97,5 +97,23 @@ if grep -q __errno_location "$RISCOS_TOOLCHAIN/$RISCOS_HOST/include/errno.h"; th
 fi
 expect 0 "errno: no library in the toolchain reads the global errno (UnixLib 5.0.3.13 and later)" \
   "$HERE/check-old-errno.sh"
+printf 'int ct_ran;\nvoid __attribute__ ((constructor)) ct_global (void) { ct_ran = 1; }\n' > "$OUT/gctor.c"
+$CC -mfpu=vfpv3 -fPIC -c -o "$OUT/gctor.o" "$OUT/gctor.c"
+$CC -shared -nodefaultlibs -Wl,-soname,libgctor.so.1 -o "$OUT/libgctor-plain.so" "$OUT/gctor.o" -lgcc
+$CC -shared -nodefaultlibs -Wl,-Bsymbolic-functions -Wl,-soname,libgctor.so.1 -o "$OUT/libgctor.so" "$OUT/gctor.o" -lgcc
+expect 1 "shared library: a global constructor RISC OS's loader wouldn't run is reported" \
+  "$HERE/check-shared-lib.sh" "$OUT/libgctor-plain.so"
+expect 0 "shared library: with -Bsymbolic-functions (RISCOS_SO_LDFLAGS, 1.15-mwc3) it runs, and passes" \
+  "$HERE/check-shared-lib.sh" "$OUT/libgctor.so"
+if command -v $RISCOS_HOST-gfortran >/dev/null; then
+  printf 'program f\n  complex(8) :: z\n  z = exp((0d0, 1d0))\n  write (*, "(F8.5)") abs(z)\nend program f\n' > "$OUT/f.f90"
+  expect 0 "Fortran (1.15-mwc3): gfortran links a static program, and it passes every check" \
+    sh -c "$RISCOS_HOST-gfortran -O2 -static -o '$OUT/fprog' '$OUT/f.f90' && '$HERE/check-all.sh' '$OUT/fprog'"
+fi
+if [ -f "$RISCOS_TOOLCHAIN/$RISCOS_HOST/lib/libgomp.a" ]; then
+  printf '#include <omp.h>\nint main (void) { int n = 0;\n#pragma omp parallel reduction (+:n)\n  n++;\n  return n < 1; }\n' > "$OUT/omp.c"
+  expect 0 "OpenMP (1.15-mwc3): -fopenmp links a static program, and it passes every check" \
+    sh -c "$CC -mfpu=vfpv3 -fstack-clash-protection -fopenmp -static -o '$OUT/omp' '$OUT/omp.c' && '$HERE/check-all.sh' '$OUT/omp'"
+fi
 [ $fails = 0 ] && echo "checks selftest passed"
 exit $fails
