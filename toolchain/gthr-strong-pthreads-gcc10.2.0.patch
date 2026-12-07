@@ -1,0 +1,18 @@
+--- a/libgcc/gthr.h	2026-12-07 20:59:05.852464392 +0000
++++ b/libgcc/gthr.h	2026-12-07 20:59:05.902452372 +0000
+@@ -141,6 +141,15 @@
+ #define GTHREAD_USE_WEAK 0
+ #endif
+ 
++/* RISC OS (riscos-crossdev): UnixLib always has every pthread_* function,
++   and programs are linked statically, where a weak reference doesn't pull
++   a function out of libunixlib.a: GCC 16's libgfortran called a null
++   pthread_rwlock_wrlock and its internal I/O failed.  */
++#ifdef __riscos__
++#undef GTHREAD_USE_WEAK
++#define GTHREAD_USE_WEAK 0
++#endif
++
+ #ifndef GTHREAD_USE_WEAK
+ #define GTHREAD_USE_WEAK 1
+ #endif

@@ -214,6 +214,10 @@ if [ "$WHAT" = all ] || [ "$WHAT" = gcc ]; then
   # libgomp (OpenMP, 1.15-mwc3): its team's threads ask for MWC's worker
   # cores, and it counts them (the SolveSpace port's patch, tested on a Pi 4).
   patch -d "$S" -p1 -s < "$HERE"/libgomp-riscos-mwc-gcc10.2.0.patch
+  # GCC's thread layer refers to UnixLib's pthreads strongly (1.15-mwc3): a
+  # weak reference doesn't pull a function out of libunixlib.a in a static
+  # link (GCC 16's libgfortran called a null pthread_rwlock_wrlock).
+  patch -d "$S" -p1 -s < "$HERE"/gthr-strong-pthreads-gcc10.2.0.patch
   # gmp/mpfr/mpc in-tree instead of contrib/download_prerequisites
   tar xf "$DL"/gmp_6.2.1+dfsg.orig.tar.xz; tar xf "$DL"/mpfr4_4.1.0.orig.tar.xz
   tar xf "$DL"/mpclib3_1.2.1.orig.tar.gz
