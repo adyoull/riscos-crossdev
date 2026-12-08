@@ -32,7 +32,13 @@ mkdir -p "$OUT"
   echo
   echo "Licences: see LICENCES.md in the riscos-crossdev repository."
 } > "$T/BUILDINFO.txt"
+# Without the libtool archives (.la): they name the directory the toolchain
+# was built in, and a toolchain unpacked by hand (not by make prebuilt,
+# which runs relocate.sh) then failed every libtool link of C++ or Fortran
+# ("libm.la is not a valid libtool archive"). libtool links without them, as
+# with most distributions' compilers, and the GCC 16 tarball has none.
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(date +%s)" \
-    --transform "s|^\.|$NAME|" -C "$T" -cf - . | xz -T0 -9 > "$OUT/$NAME.tar.xz"
+    --exclude='*.la' --transform "s|^\.|$NAME|" -C "$T" -cf - . | xz -T0 -9 > "$OUT/$NAME.tar.xz"
+if tar tJf "$OUT/$NAME.tar.xz" | grep -q '\.la$'; then echo "package.sh: .la files in the tarball" >&2; exit 1; fi
 ( cd "$OUT" && sha256sum "$NAME.tar.xz" > "$NAME.tar.xz.sha256" )
 ls -l "$OUT/$NAME.tar.xz"; cat "$OUT/$NAME.tar.xz.sha256"

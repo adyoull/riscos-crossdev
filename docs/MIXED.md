@@ -104,6 +104,17 @@ $(call RISCOS_SO_FROM_A,libx.so,libx.so.1,libx.a,-L. -lgreet)
   `riscos-mixed-exports` gives the names the library needs. A library
   built for fully shared programs that needs `libgfortran.so.5` or
   `libgomp.so.1` gets a stand-in, as for libstdc++.
+- **`dlopen` and `dlsym` (after 1.15-mwc3):** link the program with `-ldl`
+  (the toolchain's `libdl.a`). In a mixed program it looks names up in what
+  ld-riscos loaded, as on Linux: `dlsym (dlopen (NULL, 0), "name")` and
+  `dlsym (RTLD_DEFAULT, "name")` search the program (its names are there
+  because it's linked `-rdynamic`), then each library in load order;
+  `dlopen ("libfoo.so.1", 0)` returns that library if it's already loaded
+  (by its SONAME, or the name it was loaded by), and `dlsym` on that handle
+  searches it alone; `RTLD_NEXT` and `dladdr` work. It can't load a library
+  that isn't loaded yet: link the program with it instead, so it is a
+  `NEEDED` library. In a static program `dlopen` fails, as before (asked
+  for by the Octave port: `gsvd` looks up LAPACK's `dggsvd3_` this way).
 - **Don't link a library with `libunixlib.a`.** `-nodefaultlibs` keeps UnixLib
   out of it; with two copies there would be two heaps.
   `checks/check-shared-lib.sh` catches this, and libraries that aren't

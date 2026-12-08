@@ -45,11 +45,16 @@ expect 1 "UnixLib: the same program fails against the old 472-byte block" \
   env TICKER_BLOCK=472 "$HERE/check-unixlib.sh" "$OUT/probed"
 expect 0 "UnixLib: the check needs no gawk" \
   sh -c "! grep -q strtonum '$HERE/check-unixlib.sh'"
-expect 0 "toolchain: the .la files name where it is (libtool links of C++ work)" \
+expect 0 "toolchain: any .la files name where it is (libtool links of C++ work; the tarballs have none)" \
   "$HERE/../toolchain/relocate.sh" --check
 printf '#include <dlfcn.h>\n#include <stdio.h>\nint main(void){void *h=dlopen("x.so",RTLD_NOW); if(!h) puts(dlerror()); return h!=0;}\n' > "$OUT/dl.c"
 expect 0 "toolchain: a program linking -ldl links (the libdl stub), and passes every check" \
   sh -c "$CC -mfpu=vfpv3 -fstack-clash-protection -static -o '$OUT/dl' '$OUT/dl.c' -ldl && '$HERE/check-all.sh' '$OUT/dl'"
+expect 0 "toolchain: the libdl.a installed is the current one (looks names up in mixed programs)" \
+  sh -c "$RISCOS_HOST-nm '$RISCOS_TOOLCHAIN/arm-riscos-gnueabihf/lib/libdl.a' | grep -qw global_scope"
+printf '#include <dlfcn.h>\nint f(int x){return x;}\nint main(void){void *h=dlopen(0,RTLD_NOW); int (*g)(int)=(int(*)(int))dlsym(h,"cs"); return g==0;}\n' > "$OUT/dlmix.c"
+expect 0 "mixed: a program using dlsym on itself links with -ldl and passes every check" \
+  sh -c "$CC -mfpu=vfpv3 -mfloat-abi=hard -fstack-clash-protection -rdynamic -o '$OUT/dlmix' '$OUT/dlmix.c' -L'$OUT' -l:libcs.so -ldl && '$HERE/check-all.sh' '$OUT/dlmix'"
 printf '#include <semaphore.h>\n#include <time.h>\nint main(void){sem_t s; struct timespec t={0,0}; sem_init(&s,0,1); return sem_timedwait(&s,&t);}\n' > "$OUT/sem.c"
 expect 0 "UnixLib 5.0.3.6: sem_timedwait is declared and links" \
   sh -c "$CC -mfpu=vfpv3 -fstack-clash-protection -static -Wall -Werror -o '$OUT/sem' '$OUT/sem.c' -lpthread"

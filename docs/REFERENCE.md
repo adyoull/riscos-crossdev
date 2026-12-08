@@ -143,7 +143,7 @@ Monday and opens a pull request when a port's fakes have changed.
 | `toolchain/install-prebuilt.sh [TARBALL]` | `make prebuilt` |
 | `toolchain/mixed/install.sh [DIR]` | Install `crtmixed.o`, which the driver links into mixed programs (`-rdynamic`; docs/MIXED.md), the stand-ins (`lib/mixed-stubs`) and `riscos-mixed-exports`. Run by `make prebuilt` and `make toolchain` |
 | `riscos-mixed-exports LIBRARY.so...` | (in the toolchain's `bin`) The link options a mixed program needs to export what libraries built for fully shared programs (GCCSDK's) use |
-| `toolchain/libdl/install.sh [DIR]` | Install `libdl.a`, a stub whose `dlopen` fails, so builds that link `-ldl` link (run by `make prebuilt` and `make toolchain`) |
+| `toolchain/libdl/install.sh [DIR]` | Install `libdl.a`, so builds that link `-ldl` link (run by `make prebuilt` and `make toolchain`). In a static program `dlopen` fails; in a mixed one `dlopen (NULL)`, `dlsym`, `RTLD_DEFAULT`/`RTLD_NEXT` and `dladdr` look in the program and the libraries ld-riscos loaded (docs/MIXED.md) |
 | `toolchain/relocate.sh [--check] [DIR]` | Point the toolchain's `.la` files at where it is (run by `make prebuilt`; run it after moving a toolchain). `--check`: say if any names a file that isn't there |
 | `toolchain/fetch.sh`, `toolchain/build.sh all` | `make toolchain`: fetch the sources in `SOURCES` (sha256-checked), build |
 | `toolchain/package.sh VERSION` | `make dist` |

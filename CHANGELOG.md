@@ -6,6 +6,19 @@ On the `mwc` branch: toolchains with UnixLib 5.0.3.13 release candidates,
 for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
 5.0.3.13.
 
+- **After 1.15-mwc3** (no new toolchain tarball; `make prebuilt` installs
+  the new `libdl.a`, or run `toolchain/libdl/install.sh`):
+  - **`dlsym` works in mixed programs:** `-ldl` looks names up in the
+    program and the libraries ld-riscos loaded (`dlopen (NULL)`,
+    `RTLD_DEFAULT`, `RTLD_NEXT`, `dladdr`, and `dlopen` of a library that is
+    already loaded). Static programs are as before. Asked for by the Octave
+    port.
+  - **The toolchain tarball has no `.la` files** (from the next one, as the
+    GCC 16 tarball already hadn't): they named the build directory, and a
+    toolchain unpacked by hand failed every libtool link of C++ or Fortran.
+    `make prebuilt` already pointed them at the right place; with the
+    1.15-mwc3 tarball unpacked by hand, run `toolchain/relocate.sh DIR` or
+    delete them. Found by the Octave port (and riscos-mesa, for 1.8.1).
 - **1.15-mwc3: UnixLib 5.0.3.13-rc42**, plus Fortran and OpenMP:
   - **UnixLib rc42:** malloc caches for threads on worker cores (rc25–rc31:
     CuraEngine on 4 threads 7.26 s → 4.50 s), its own mmap page cache, and
