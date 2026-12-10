@@ -19,6 +19,12 @@ for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
     (`toolchain/random-device-gcc10.2.0.patch` says yes for RISC OS). GCC
     16's already read `/dev/urandom`, and now also has `getentropy`
     (CryptRandom directly). A selftest checks it. Found by the Octave port.
+    **Recompile, don't just relink,** any file that constructs a
+    `std::random_device` with GCC 10: its constructor is inline, and code
+    compiled with 1.15-mwc3's headers still asks for the fixed mt19937
+    (`nm file.o | grep random_device` shows `_M_init_pretr1`; rebuilt, it
+    shows `_M_init`). Found by the Octave port, which confirmed the fix on
+    the Pi.
   - The `dlsym` and `.la` changes below are in it.
 - **Also in 1.15-mwc4** (committed after 1.15-mwc3; with an older toolchain,
   `toolchain/libdl/install.sh` installs the new `libdl.a`):
