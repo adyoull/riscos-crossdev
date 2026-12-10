@@ -30,7 +30,12 @@ if [ -n "$check" ]; then
   exit $bad
 fi
 REF=$DIR/arm-riscos-gnueabihf/lib/libunixlib.la
-[ -f "$REF" ] || { echo "no toolchain in $DIR ($REF is missing)" >&2; exit 1; }
+[ -x "$DIR/bin/arm-riscos-gnueabihf-gcc" ] || { echo "no toolchain in $DIR" >&2; exit 1; }
+# Toolchain tarballs from 1.15-mwc4 have no .la files: nothing to do.
+if [ ! -f "$REF" ]; then
+  [ -z "$(find "$DIR" -name '*.la' -print -quit)" ] && { echo "no .la files in $DIR: nothing to relocate"; exit 0; }
+  echo "$REF is missing, but there are other .la files: can't tell where they were built" >&2; exit 1
+fi
 # The build's directory: libunixlib.la's libdir, less /arm-riscos-gnueabihf/lib
 old=$(sed -n "s|^libdir='\(.*\)/arm-riscos-gnueabihf/lib'\$|\1|p" "$REF")
 [ -n "$old" ] || { echo "can't read libdir in $REF" >&2; exit 1; }
