@@ -30,9 +30,10 @@ for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
   - **The toolchain tarball has no `.la` files** (as the GCC 16 tarball
     already hadn't): they named the build directory, and a
     toolchain unpacked by hand failed every libtool link of C++ or Fortran.
-    `make prebuilt` already pointed them at the right place; with the
-    1.15-mwc3 tarball unpacked by hand, run `toolchain/relocate.sh DIR` or
-    delete them. Found by the Octave port (and riscos-mesa, for 1.8.1).
+    `make prebuilt` already pointed them at the right place (and
+    `relocate.sh` now has nothing to do for a toolchain without them); with
+    the 1.15-mwc3 tarball unpacked by hand, run `toolchain/relocate.sh DIR`
+    or delete them. Found by the Octave port (and riscos-mesa, for 1.8.1).
 - **1.15-mwc3: UnixLib 5.0.3.13-rc42**, plus Fortran and OpenMP:
   - **UnixLib rc42:** malloc caches for threads on worker cores (rc25–rc31:
     CuraEngine on 4 threads 7.26 s → 4.50 s), its own mmap page cache, and
