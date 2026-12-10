@@ -10,24 +10,25 @@ for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
   - **UnixLib rc53** (rc43–rc53): among others, a malloc cache for core 0,
     `clock ()` and `getrusage` fixed (process time to the microsecond),
     the `*at` functions, `getrandom`/`getentropy`, `<sys/sysinfo.h>`,
-    `<stdio_ext.h>`, a main stack sized by `__stack_size`, and Unix directories named `c`, `h`
-    and so on. Details in riscos-unixlib's CHANGELOG.
+    `<stdio_ext.h>`, a main stack sized by `__stack_size`, and Unix
+    directories named `c`, `h` and so on. Details in riscos-unixlib's CHANGELOG.
   - **`std::random_device` reads `/dev/urandom`** (UnixLib's, from the
-    CryptRandom module). libstdc++'s configure looked for the build
-    machine's `/dev/urandom` and, cross-compiling, GCC 10's took the
-    fallback: a fixed mt19937, so every program got the same "random"
-    numbers. GCC 16's also uses `getentropy` (CryptRandom directly). A
-    selftest checks it. Found by the Octave port.
+    CryptRandom module). GCC 10's libstdc++ checks for `/dev/urandom` only
+    when it isn't cross-compiled, so its `random_device` was a fixed
+    mt19937 and every program got the same "random" numbers
+    (`toolchain/random-device-gcc10.2.0.patch` says yes for RISC OS). GCC
+    16's already read `/dev/urandom`, and now also has `getentropy`
+    (CryptRandom directly). A selftest checks it. Found by the Octave port.
   - The `dlsym` and `.la` changes below are in it.
-- **After 1.15-mwc3** (no new toolchain tarball; `make prebuilt` installs
-  the new `libdl.a`, or run `toolchain/libdl/install.sh`):
+- **Also in 1.15-mwc4** (committed after 1.15-mwc3; with an older toolchain,
+  `toolchain/libdl/install.sh` installs the new `libdl.a`):
   - **`dlsym` works in mixed programs:** `-ldl` looks names up in the
     program and the libraries ld-riscos loaded (`dlopen (NULL)`,
     `RTLD_DEFAULT`, `RTLD_NEXT`, `dladdr`, and `dlopen` of a library that is
     already loaded). Static programs are as before. Asked for by the Octave
     port.
-  - **The toolchain tarball has no `.la` files** (from the next one, as the
-    GCC 16 tarball already hadn't): they named the build directory, and a
+  - **The toolchain tarball has no `.la` files** (as the GCC 16 tarball
+    already hadn't): they named the build directory, and a
     toolchain unpacked by hand failed every libtool link of C++ or Fortran.
     `make prebuilt` already pointed them at the right place; with the
     1.15-mwc3 tarball unpacked by hand, run `toolchain/relocate.sh DIR` or

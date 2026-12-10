@@ -104,7 +104,7 @@ $(call RISCOS_SO_FROM_A,libx.so,libx.so.1,libx.a,-L. -lgreet)
   `riscos-mixed-exports` gives the names the library needs. A library
   built for fully shared programs that needs `libgfortran.so.5` or
   `libgomp.so.1` gets a stand-in, as for libstdc++.
-- **`dlopen` and `dlsym` (after 1.15-mwc3):** link the program with `-ldl`
+- **`dlopen` and `dlsym` (1.15-mwc4):** link the program with `-ldl`
   (the toolchain's `libdl.a`). In a mixed program it looks names up in what
   ld-riscos loaded, as on Linux: `dlsym (dlopen (NULL, 0), "name")` and
   `dlsym (RTLD_DEFAULT, "name")` search the program (its names are there
