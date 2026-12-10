@@ -1,0 +1,14 @@
+--- a/libstdc++-v3/crossconfig.m4
++++ b/libstdc++-v3/crossconfig.m4
+@@ -9,6 +9,11 @@
+     SECTION_FLAGS='-ffunction-sections -fdata-sections'
+     AC_SUBST(SECTION_FLAGS)
+ 
++    # riscos-crossdev: std::random_device reads /dev/urandom (UnixLib's,
++    # from the CryptRandom module); configure checks for it only natively.
++    AC_DEFINE(_GLIBCXX_USE_DEV_RANDOM)
++    AC_DEFINE(_GLIBCXX_USE_RANDOM_TR1)
++
+     # FIXME: finetune/check this list:
+     AC_DEFINE(HAVE_HYPOT)
+ 

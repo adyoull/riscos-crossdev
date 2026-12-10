@@ -218,6 +218,11 @@ if [ "$WHAT" = all ] || [ "$WHAT" = gcc ]; then
   # weak reference doesn't pull a function out of libunixlib.a in a static
   # link (GCC 16's libgfortran called a null pthread_rwlock_wrlock).
   patch -d "$S" -p1 -s < "$HERE"/gthr-strong-pthreads-gcc10.2.0.patch
+  # std::random_device reads /dev/urandom (UnixLib's, from CryptRandom;
+  # 1.15-mwc4). libstdc++'s configure checks for it only when not
+  # cross-compiling, and random_device was a fixed mt19937: the same
+  # numbers in every program (found by the Octave port).
+  patch -d "$S" -p1 -s < "$HERE"/random-device-gcc10.2.0.patch
   # gmp/mpfr/mpc in-tree instead of contrib/download_prerequisites
   tar xf "$DL"/gmp_6.2.1+dfsg.orig.tar.xz; tar xf "$DL"/mpfr4_4.1.0.orig.tar.xz
   tar xf "$DL"/mpclib3_1.2.1.orig.tar.gz

@@ -131,5 +131,7 @@ no_weak_pthreads() {  # fails, naming them, if a toolchain library refers to Uni
 }
 expect 0 "toolchain (1.15-mwc3): no library refers to UnixLib's pthreads weakly (a static link would leave them null)" \
   no_weak_pthreads
+expect 0 "toolchain (1.15-mwc4): std::random_device reads /dev/urandom (it isn't a fixed mt19937)" \
+  sh -c "strings '$RISCOS_TOOLCHAIN/$RISCOS_HOST/lib/libstdc++.a' | grep -qx /dev/urandom"
 [ $fails = 0 ] && echo "checks selftest passed"
 exit $fails

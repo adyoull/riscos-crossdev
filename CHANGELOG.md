@@ -6,6 +6,19 @@ On the `mwc` branch: toolchains with UnixLib 5.0.3.13 release candidates,
 for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
 5.0.3.13.
 
+- **1.15-mwc4: UnixLib 5.0.3.13-rc53**, plus a real `std::random_device`:
+  - **UnixLib rc53** (rc43–rc53): among others, a malloc cache for core 0,
+    `clock ()` and `getrusage` fixed (process time to the microsecond),
+    the `*at` functions, `getrandom`/`getentropy`, `<sys/sysinfo.h>`,
+    `<stdio_ext.h>`, a main stack sized by `__stack_size`, and Unix directories named `c`, `h`
+    and so on. Details in riscos-unixlib's CHANGELOG.
+  - **`std::random_device` reads `/dev/urandom`** (UnixLib's, from the
+    CryptRandom module). libstdc++'s configure looked for the build
+    machine's `/dev/urandom` and, cross-compiling, GCC 10's took the
+    fallback: a fixed mt19937, so every program got the same "random"
+    numbers. GCC 16's also uses `getentropy` (CryptRandom directly). A
+    selftest checks it. Found by the Octave port.
+  - The `dlsym` and `.la` changes below are in it.
 - **After 1.15-mwc3** (no new toolchain tarball; `make prebuilt` installs
   the new `libdl.a`, or run `toolchain/libdl/install.sh`):
   - **`dlsym` works in mixed programs:** `-ldl` looks names up in the
