@@ -129,20 +129,28 @@ static int contains(const struct elf_resolve *t, const struct elf_resolve *map, 
    after turning RISC OS's /s into .s). */
 static int named(const struct elf_resolve *t, const char *name)
 {
+  const char *b = strrchr(name, '/');
+  b = b ? b + 1 : name;
+  /* The SONAME, against the whole name or its leaf: a program that opens
+     its libraries by path (/App/lib/libfoo.so, as OpenJDK does) finds them
+     whatever name ld-riscos loaded them by (found by the OpenJDK port). */
   unsigned so = t->dynamic_info[DT_SONAME];
-  if (so && t->dynamic_info[DT_STRTAB] && strcmp(strtab(t) + so, name) == 0)
+  if (so && t->dynamic_info[DT_STRTAB] &&
+      (strcmp(strtab(t) + so, name) == 0 || strcmp(strtab(t) + so, b) == 0))
     return 1;
   if (!t->libname)
     return 0;
   if (strcmp(t->libname, name) == 0)
     return 1;
-  const char *a = strrchr(t->libname, '/'), *b = strrchr(name, '/');
+  const char *a = strrchr(t->libname, '/');
   a = a ? a + 1 : t->libname;
-  b = b ? b + 1 : name;
   if (strcmp(a, b) == 0)
     return 1;
-  /* RISC OS form: the leaf after the last '.', with '/' for '.' */
-  const char *r = strrchr(t->libname, '.');
+  /* RISC OS form: the leaf after the last '.' or ':' (MyLibs:libfoo/so,
+     through LD_LIBRARY_PATH), with '/' for '.' */
+  const char *r = strrchr(t->libname, '.'), *c = strrchr(t->libname, ':');
+  if (c && (!r || c > r))
+    r = c;
   if (r && strchr(r, '/')) {
     r++;
     size_t n = strlen(r);
