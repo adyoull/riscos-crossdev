@@ -1,5 +1,52 @@
 # Changes
 
+## 1.15
+
+- **A new toolchain, 1.15, with UnixLib 5.0.3.13** (was 5.0.3.12), from
+  riscos-unixlib. Rebuild to pick it up; everything links unchanged.
+  - **Threads on the Pi's other cores**, with the Multicore module (MWC),
+    for programs that ask (`pthread_attr_setmwc_np`,
+    `pthread_mwc_default_np` or `UnixLib$MWC=1`). Without MWC, or
+    without asking, threads run on core 0 as before.
+  - **Faster:** per-thread malloc caches on every core, malloc that
+    doesn't slow down as the heap fragments, quicker stdio, mutexes that
+    don't take the library lock when free, clocks with fewer SWIs.
+  - **Memory:** anonymous `mmap` uses the program's own areas (removed at
+    exit); large blocks get areas of their own; opt-in thread stacks with
+    guard pages; `mallinfo`, `malloc_stats`, `mallopt`.
+  - **New functions:** the `*at` functions, `pread`/`pwrite`,
+    `statvfs`, `fdopendir`, `posix_spawn`, `getifaddrs`, `getauxval`,
+    `getrandom`/`getentropy`, `<sys/sysinfo.h>`, `<stdio_ext.h>`,
+    `__stack_size` for the main stack, and more.
+  - **Fixes:** microsecond `gettimeofday`, `getrusage` and CPU time;
+    `clock ()` from the program's start; Unix names like `c` and `h`;
+    redirected output after `popen`; `sysconf` no longer `const`.
+  - The details are in riscos-unixlib's CHANGELOG.
+- **Fortran:** `arm-riscos-gnueabihf-gfortran` and `libgfortran`, built
+  on UnixLib like libstdc++. RISC OS can't delete an open file, so
+  libgfortran closes it first (`CLOSE (STATUS='DELETE')`, scratch files).
+- **OpenMP:** libgomp, so `-fopenmp` works. Its threads use MWC's worker
+  cores when MWC is loaded (`GOMP_MWC=0` keeps them on core 0).
+- **`std::random_device` reads `/dev/urandom`** (UnixLib's, from the
+  CryptRandom module); it was a fixed mt19937, the same numbers in every
+  program. Recompile, not just relink, code that constructs one.
+- **GCC's thread layer refers to UnixLib's pthreads strongly:** a weak
+  reference stays null in a static link (GCC 16's libgfortran crashed).
+- **Mixed programs:**
+  - shared libraries' global constructors and destructors run
+    (`RISCOS_SO_LDFLAGS` has `-Wl,-Bsymbolic-functions`, and
+    `check-shared-lib.sh` reports a library whose wouldn't);
+  - `-ldl` looks names up in the program and its libraries
+    (`dlopen (NULL)`, `RTLD_DEFAULT`, `RTLD_NEXT`, `dladdr`, and `dlopen`
+    of a loaded library, by name or path);
+  - stand-ins for `libgfortran.so.5` and `libgomp.so.1`.
+- **The toolchain tarballs have no `.la` files** (they named the build
+  directory).
+- **The optional GCC 16 toolchain, 1.15,** has the same: rebuilt against
+  UnixLib 5.0.3.13, with Fortran and OpenMP.
+- Found and asked for by the Octave, SolveSpace, OpenJDK and Multicore
+  ports, which tested the 1.15-mwc toolchains below on a Pi 4.
+
 ## 1.15-mwc (test toolchains for the MWC work; not releases)
 
 On the `mwc` branch: toolchains with UnixLib 5.0.3.13 release candidates,
