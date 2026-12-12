@@ -50,8 +50,8 @@
 ## 1.15-mwc (test toolchains for the MWC work; not releases)
 
 On the `mwc` branch: toolchains with UnixLib 5.0.3.13 release candidates,
-for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
-5.0.3.13.
+for the ports testing Multicore (MWC). 1.15, above, is the release that
+followed UnixLib 5.0.3.13.
 
 - **1.15-mwc4: UnixLib 5.0.3.13-rc53**, plus a real `std::random_device`:
   - **UnixLib rc53** (rc43–rc53): among others, a malloc cache for core 0,
