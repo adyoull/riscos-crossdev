@@ -32,7 +32,10 @@ for the ports testing Multicore (MWC). 1.15 proper follows UnixLib
     program and the libraries ld-riscos loaded (`dlopen (NULL)`,
     `RTLD_DEFAULT`, `RTLD_NEXT`, `dladdr`, and `dlopen` of a library that is
     already loaded). Static programs are as before. Asked for by the Octave
-    port.
+    port. After the tag: `dlopen` by a path (`/App/lib/libjvm.so`) matches a
+    library's SONAME against the path's last part, and a library loaded
+    through `LD_LIBRARY_PATH` (`JavaSrv:libjvm/so`) by its RISC OS name
+    (the OpenJDK port's fix, tested on the Pi).
   - **The toolchain tarball has no `.la` files** (as the GCC 16 tarball
     already hadn't): they named the build directory, and a
     toolchain unpacked by hand failed every libtool link of C++ or Fortran.

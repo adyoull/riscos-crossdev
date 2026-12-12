@@ -110,7 +110,8 @@ $(call RISCOS_SO_FROM_A,libx.so,libx.so.1,libx.a,-L. -lgreet)
   `dlsym (RTLD_DEFAULT, "name")` search the program (its names are there
   because it's linked `-rdynamic`), then each library in load order;
   `dlopen ("libfoo.so.1", 0)` returns that library if it's already loaded
-  (by its SONAME, or the name it was loaded by), and `dlsym` on that handle
+  (by its SONAME, or the name it was loaded by; a path such as
+  `/App/lib/libfoo.so.1` matches by its last part), and `dlsym` on that handle
   searches it alone; `RTLD_NEXT` and `dladdr` work. It can't load a library
   that isn't loaded yet: link the program with it instead, so it is a
   `NEEDED` library. In a static program `dlopen` fails, as before (asked
