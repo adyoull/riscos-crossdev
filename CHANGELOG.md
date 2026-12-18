@@ -1,5 +1,32 @@
 # Changes
 
+## 1.16
+
+- **A new toolchain, 1.16, with UnixLib 5.0.3.14** (was 5.0.3.13), from
+  riscos-unixlib. Rebuild to pick it up; everything links unchanged.
+  - **Threads on other cores (MWC):** `pthread_join` after
+    `Wimp_CloseDown` returns; a Wimp task closing down while such a thread
+    held UnixLib's lock no longer stops the desktop; `getenv` of a `$`
+    variable from two threads at once no longer corrupts the heap; file
+    reads there take one SWI to core 0, not four.
+  - **Threads in general:** key destructors at thread exit follow POSIX;
+    a main thread's `pthread_exit` no longer crashes at exit.
+  - **Faults:** a fatal SIGSEGV/SIGBUS report names the data address.
+  - `fegetexceptflag` and `feupdateenv`; `/dev/dsp` refuses what it
+    can't do with ENODEV; anonymous `mmap` of 2 GB or more fails at once.
+  - The details are in riscos-unixlib's CHANGELOG.
+- **Mixed programs:**
+  - `dlopen ("libc.so")` (and `libm`, `libpthread`, `libdl`, `librt`,
+    `libutil`, with or without a version) gives the program's handle, as
+    `dlopen (NULL)` does: UnixLib is part of the program. JNA's
+    `Native.load ("c", …)` works. From the OpenJDK port.
+  - A library that needs a name nothing loaded has now says so without
+    blaming the program alone: a library may be from another release (use
+    a matching set) or newer than the program. Found by riscos-mesa and
+    Octave.
+- **The optional GCC 16 toolchain, 1.16,** is rebuilt against UnixLib
+  5.0.3.14.
+
 ## 1.15
 
 - **A new toolchain, 1.15, with UnixLib 5.0.3.13** (was 5.0.3.12), from

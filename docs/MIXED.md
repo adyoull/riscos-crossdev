@@ -111,8 +111,12 @@ $(call RISCOS_SO_FROM_A,libx.so,libx.so.1,libx.a,-L. -lgreet)
   because it's linked `-rdynamic`), then each library in load order;
   `dlopen ("libfoo.so.1", 0)` returns that library if it's already loaded
   (by its SONAME, or the name it was loaded by; a path such as
-  `/App/lib/libfoo.so.1` matches by its last part), and `dlsym` on that handle
-  searches it alone; `RTLD_NEXT` and `dladdr` work. It can't load a library
+  `/App/lib/libfoo.so.1` matches by its last part), and `dlsym` on that
+  handle searches it alone; `RTLD_NEXT` and `dladdr` work. `dlopen
+  ("libc.so")`, and the same for `libm`, `libpthread`, `libdl`, `librt`
+  and `libutil` with or without a version, gives the program's handle as
+  `dlopen (NULL)` does, since UnixLib is part of the program (1.16; JNA
+  opens `libc.so`). It can't load a library
   that isn't loaded yet: link the program with it instead, so it is a
   `NEEDED` library. In a static program `dlopen` fails, as before (asked
   for by the Octave port: `gsvd` looks up LAPACK's `dggsvd3_` this way).

@@ -193,8 +193,9 @@ __attribute__((constructor(101))) static void crtmixed_one_unixlib(void)
       const char *name = unresolved(r->r_map, &who);
       if (name) {
         char text[400];
-        snprintf(text, sizeof text, "%s needs %s, which this program doesn't have: the library is newer "
-                 "than the program. Relink the program against it (riscos-crossdev docs/MIXED.md).",
+        snprintf(text, sizeof text, "%s needs %s, which neither the program nor its other libraries have. "
+                 "A library may be from another release (use a matching set) or newer than the program "
+                 "(relink it).",
                  who->libname ? who->libname : "A library", name);
         stop(text);
       }

@@ -172,6 +172,47 @@ static struct elf_resolve *loaded(void *handle)
   return NULL;
 }
 
+/* Is NAME (its leaf, after the last '/' or ':') one of the C library's
+   own libraries, libc.so, libm.so.6 and so on? In a mixed program they
+   are all part of the program (UnixLib), so dlopen gives the program's
+   handle, as dlopen (NULL) does. JNA's Native.load ("c", ...) opens
+   "libc.so" (the OpenJDK port's change, 1.16). */
+static int system_leaf(const char *leaf);
+static int system_library(const char *name)
+{
+  /* The leaf after the last '/' (a Unix path), or after the last ':' or
+     '.' (a RISC OS name such as SysLibs:libc/so/6) */
+  const char *u = strrchr(name, '/'), *r = name;
+  for (const char *s = name; *s; s++)
+    if (*s == ':' || *s == '.')
+      r = s + 1;
+  return system_leaf(u ? u + 1 : name) || system_leaf(r);
+}
+
+static int system_leaf(const char *leaf)
+{
+  static const char *const libs[] = { "libc", "libm", "libpthread", "libdl", "librt", "libutil" };
+  for (unsigned i = 0; i < sizeof libs / sizeof libs[0]; i++) {
+    size_t n = strlen(libs[i]);
+    if (strncmp(leaf, libs[i], n) != 0)
+      continue;
+    const char *r = leaf + n;
+    if (strncmp(r, ".so", 3) != 0 && strncmp(r, "/so", 3) != 0)
+      continue;
+    r += 3;
+    if (*r == 0)
+      return 1;
+    if (*r != '.' && *r != '/')
+      continue;
+    for (r++; *r; r++)                       /* a version: digits and dots */
+      if ((*r < '0' || *r > '9') && *r != '.' && *r != '/')
+        break;
+    if (*r == 0)
+      return 1;
+  }
+  return 0;
+}
+
 void *dlopen(const char *filename, int flag)
 {
   (void)flag;
@@ -187,6 +228,8 @@ void *dlopen(const char *filename, int flag)
   for (struct elf_resolve *t = map->next; t; t = t->next)
     if (named(t, filename))
       return t;
+  if (system_library(filename))
+    return &global_scope;
   return fail("dlopen: the library isn't loaded, and a mixed program can only open the libraries "
               "it was linked with (riscos-crossdev docs/MIXED.md)");
 }
