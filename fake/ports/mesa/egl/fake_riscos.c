@@ -848,7 +848,7 @@ struct r3d_context *r3d_create_format(int api, int major, int minor, struct r3d_
 }
 int r3d_draw_tiled(int on, int width, int height)
 { (void) width; (void) height; if (!fake_r3d_present || !fr_cur) return 0; fake_r3d_tiled = on; return 1; }
-int r3d_present(const int *rects, int n)
+int r3d_gpu_present(const int *rects, int n)
 {
     int i, x, y;
     if (!fake_r3d_present) return -ENOTTY;
@@ -912,10 +912,24 @@ int r3d_gpu_overlay(const void *rgba, int width, int height, int stride, unsigne
     fake_r3d_overlays++;
     return fake_r3d_overlay_ok ? 0 : -1;
 }
+/* GPU library 12: a locked surface's picture presented (off unless a
+   test turns it on) */
+int fake_r3d_pixels_ok, fake_r3d_pixel_presents, fake_r3d_pixel_uploads, fake_r3d_pixel_sw;
+int r3d_present_pixels(const void *pixels, int row_bytes, int width, int height, unsigned fourcc,
+                       const int *rects, int n, int sw, int sh)
+{
+    (void) row_bytes; (void) width; (void) height; (void) fourcc; (void) rects; (void) sh;
+    if (!fake_r3d_pixels_ok) return -ENOTTY;
+    if (n == 0) return 0;
+    if (pixels) fake_r3d_pixel_uploads++;
+    fake_r3d_pixel_presents++;
+    fake_r3d_pixel_sw = sw;
+    return 0;
+}
 int r3d_present_scaled(const int *rects, int n, int width, int height)
 {
     int i, x, y;
-    if (!width && !height) return r3d_present(rects, n);
+    if (!width && !height) return r3d_gpu_present(rects, n);
     if (!fake_r3d_present || !fake_r3d_scaled_ok) return -ENOTTY;
     if (!fr_cur) return -EINVAL;
     if (n == 0) { fake_r3d_present_tests++; return fake_r3d_present_screen; }
