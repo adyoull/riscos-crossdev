@@ -2,8 +2,8 @@
 
 ## 1.18
 
-- **A new toolchain, 1.18, with UnixLib 5.0.3.16.** It replaces 1.17,
-  which was never published: 1.17's UnixLib 5.0.3.15 could lose a
+- **A new toolchain, 1.18, with UnixLib 5.0.3.16.** It replaces 1.17.
+  **Move from 1.17 to 1.18:** 1.17's UnixLib 5.0.3.15 could lose a
   thread's registers when it carried on after a SIGSEGV or SIGILL handler
   while other threads ran (JITs and garbage collectors, such as
   OpenJDK's). 5.0.3.16 fixes that, and a tick at the error handler's
@@ -13,7 +13,7 @@
 - **The optional GCC 16 toolchain, 1.18,** is rebuilt against UnixLib
   5.0.3.16.
 
-## 1.17 (not published: see 1.18)
+## 1.17 (replaced by 1.18)
 
 - **A new toolchain, 1.17, with UnixLib 5.0.3.15** (was 5.0.3.14), from
   riscos-unixlib. Rebuild to pick it up; everything links unchanged.
