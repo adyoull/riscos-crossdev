@@ -1,5 +1,27 @@
 # Changes
 
+## 1.17
+
+- **A new toolchain, 1.17, with UnixLib 5.0.3.15** (was 5.0.3.14), from
+  riscos-unixlib. Rebuild to pick it up; everything links unchanged.
+  - **Threads on one core:** a thread busy inside UnixLib can no longer
+    keep the others waiting for up to a second; `sleep` in a Wimp task
+    lets the core idle.
+  - **Threads on other cores (MWC):** thread priorities (`SCHED_FIFO`,
+    `SCHED_RR`, nice) with MWC 1.17 or later; a thread no longer sleeps
+    holding UnixLib's lock; fewer SWIs sent to core 0.
+  - **Maths and formatting:** `lrint (0.5)` is 0, `rint` is right from
+    262144 to 524288, `asprintf` with `%lld` before `%s` no longer
+    crashes, `strtod` and printf's floats are thread-safe.
+  - **Memory:** `aligned_alloc`; `qsort_r` declared; large mallocs are
+    zeroed (`UnixLib$MallocZero 0` turns that off).
+  - **Files:** `poll` follows POSIX; a failed open for writing no longer
+    leaves an empty directory.
+  - Faster semaphores, recursive mutexes and console output.
+  - The details are in riscos-unixlib's CHANGELOG.
+- **The optional GCC 16 toolchain, 1.17,** is rebuilt against UnixLib
+  5.0.3.15.
+
 ## 1.16
 
 - **A new toolchain, 1.16, with UnixLib 5.0.3.14** (was 5.0.3.13), from
