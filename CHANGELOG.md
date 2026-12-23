@@ -1,5 +1,25 @@
 # Changes
 
+## 1.19
+
+- **A new toolchain, 1.19, with UnixLib 5.0.3.17** (was 5.0.3.16), from
+  riscos-unixlib. Rebuild to pick it up; everything links unchanged.
+  - **`pthread_join` could wait for ever** if called just as the other
+    thread ended (found and fixed by David Sharp).
+  - **A mutex or read-write lock left as all zeros works,** as on Linux.
+    A lock that used to be ignored is now really taken: a program that
+    never unlocks one can now wait for ever, as on Linux.
+  - A signal handler can unlock a mutex another thread waits for.
+  - Two programs faulting at almost the same moment no longer get each
+    other's registers.
+  - **Threads on other cores (MWC):** `poll` and `select` keep time and
+    wake at once on a write; `sigsuspend` no longer misses a signal that
+    came just before; the desktop no longer stops while such a thread
+    reads a file without a pause.
+  - The details are in riscos-unixlib's CHANGELOG.
+- **The optional GCC 16 toolchain, 1.19,** is rebuilt against UnixLib
+  5.0.3.17.
+
 ## 1.18
 
 - **A new toolchain, 1.18, with UnixLib 5.0.3.16.** It replaces 1.17.
