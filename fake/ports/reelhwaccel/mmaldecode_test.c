@@ -52,6 +52,12 @@ void probe_svc_copy_ldm(void *dst, const void *src, size_t n) { ldm_copies++; pr
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } } while (0)
 
+/* (vcdec 0.4.16) MWC (interface level 9) is loaded: MWC_CurrentCore says a worker core while fake_worker; there
+   OS_EnterOS isn't entered (it's forwarded to core 0), so the library's SVC copies would fault */
+static int fake_worker, fake_mwc_asks;
+#define MWC_CURRENTCORE 0x5B159
+#define FAKE_ENTER_OS() do { CHECK(!fake_worker, "OS_EnterOS on an MWC worker (faults on the hardware)"); pci_open(1); } while (0)
+
 /* multi: the big per-decoder buffers, a set for each decoder (instance) */
 typedef struct {
     uint32_t slowq[32][128];
@@ -74,6 +80,7 @@ static fake_big fake_big0, *big = &fake_big0;
 #define H 38
 #define NFRAMES 9
 static _kernel_oserror err = { 1, "fake error" }, empty = { 2, "none" };
+static int fake_no_vchiq;                    /* (hwvideo_test) OS_Module 18 finds no VCHIQ: not a Pi */
 
 /* scenario */
 static int hijacked, vc_stuck, efch_late, swap_frames, hold_inputs;
@@ -94,6 +101,16 @@ static int multi_full_way, multi_room = 99;
    handle in each output buffer's data field, and says so (is_zero_copy):
    no bulk transfer. zc_refuse: MMAL_PARAMETER_ZERO_COPY refused */
 static int zc_out, zc_refuse, bb_zc;
+/* (vcdec 0.4.12) zero copy on the input as well (as Linux: the decoder reads
+   each buffer straight from its imported memory, given by handle, and no
+   bulk transmit comes); zc_in_refuse: refused there. vt_off: the output's
+   VIDEO_VALIDATE_TIMESTAMPS set 0; par_stop: the control port's
+   STOP_ON_PAR_COLOUR_CHANGE set 1 (vt_refuse, par_refuse: an older firmware
+   that doesn't know them, ENOSYS) */
+static int zc_in, zc_in_refuse, zc_in_reads, vt_off, vt_refuse, par_stop, par_refuse, params_other;
+static int colour_tagged;                    /* (vcdec 0.4.15) the stream's SPS gives its colours (BT.709): with par_stop,
+                                                as the Pi 4, nothing after the first format change until the port is set up again */
+static void zc_read(uint32_t handle, void *dst, uint32_t n);
 static int zc_bulk_every;                    /* (vcdec 0.4.5) every n'th picture by bulk all the same */
 static int zc_this;                          /* the picture being sent comes zero copy */
 static int zc_eos_early;
@@ -333,6 +350,7 @@ static void produce(void)
         efch_sent = midway ? 2 : 1;
         efch_ever = 1;
         if (big_efch || midway) { awaiting_reformat = 1; return; }   /* nothing more until the port is re-enabled */
+        if (colour_tagged && par_stop && !midway) { awaiting_reformat = 1; return; }   /* (the Pi 4, Reel's clip) */
     }
     if (!nout) return;
     if (long_event == 1) {                   /* an event whose data comes by bulk transfer */
@@ -424,6 +442,8 @@ static uint32_t deferred_len[8];
 static int ndeferred, deferred_ever;
 
 static void take_tx(void);
+static void in_data(const uint8_t *src, uint32_t n);
+static void in_taken(void);
 
 static void firmware(const uint32_t *m, uint32_t len)
 {
@@ -456,7 +476,7 @@ static void firmware(const uint32_t *m, uint32_t len)
             in_au = 0; au_n = 0; ndpb = nready = 0; need_idr = 1; eos_in = eos_out_sent = 0; nfifo = 0;
             eos_then_flush = 0; efch_sent = 0; aus_decoded = 0; last_out_pts = max_ready_pts = UNKNOWN;
             efch_ever = 0; first_in_cs = 0;
-            zc_out = 0; stale_due = 0;                      /* (zero copy is the old component's: set again, or none) */
+            zc_out = zc_in = vt_off = par_stop = 0; stale_due = 0;   /* (the old component's: set again, or none) */
             recreated++;
         }
         created++;
@@ -532,11 +552,26 @@ static void firmware(const uint32_t *m, uint32_t len)
         produce();
         break;
     }
-    case 14: {                               /* PORT_PARAMETER_SET: only zero copy, here */
+    case 14: {                               /* PORT_PARAMETER_SET: zero copy; (0.4.12) two of Linux's */
         uint32_t r = 0;
-        CHECK(p[2] == 4 && (p[1] == 1 || p[1] == 2) && p[3] == 12, "parameter &%X on port %u", p[2], p[1]);
-        if (zc_refuse) r = 4;                /* (ENOSYS) */
-        else if (p[1] == 2) zc_out = p[4] != 0;
+        CHECK(p[3] == 12, "parameter &%X: %u bytes", p[2], p[3]);
+        if (p[2] == 4 && (p[1] == 1 || p[1] == 2)) {
+            CHECK(p[4] == 1, "zero copy %u", p[4]);
+            if (p[1] == 2 ? zc_refuse : zc_in_refuse) r = 4;   /* (ENOSYS) */
+            else if (p[1] == 2) zc_out = p[4] != 0;
+            else zc_in = p[4] != 0;
+        } else if (p[2] == 0x20037u && p[1] == 2) {   /* VIDEO_VALIDATE_TIMESTAMPS, on the output */
+            CHECK(p[4] == 0, "validate timestamps %u", p[4]);
+            if (vt_refuse) r = 4; else vt_off = p[4] == 0;
+        } else if (p[2] == 0x20038u && p[1] == 0) {   /* VIDEO_STOP_ON_PAR_COLOUR_CHANGE, on the control port */
+            CHECK(p[4] == 1, "stop on par/colour change %u", p[4]);
+            if (par_refuse) r = 4; else par_stop = p[4] == 1;
+        } else {
+            CHECK(0, "parameter &%X on port %u", p[2], p[1]);
+            params_other++;
+            r = 3;                           /* (EINVAL) */
+        }
+        CHECK(!port_on[1] && !port_on[2], "parameter &%X set with a port on", p[2]);
         reply(m, &r, 4);
         break;
     }
@@ -554,6 +589,9 @@ static void firmware(const uint32_t *m, uint32_t len)
                 shorts++;
                 if (vc_full && nheld < 32) held[nheld++] = d->ctx;
                 else buffer_back(1, d->ctx, 0, 0, UNKNOWN);
+            } else if (length && zc_in) {    /* (0.4.12) straight from the imported memory (below) */
+                pending_tx = length; pending_tx_ctx = d->ctx;
+                pending_tx_now = 2;
             } else if (length) {
                 pending_tx = length; pending_tx_ctx = d->ctx;
                 pending_tx_now = 1;
@@ -578,6 +616,17 @@ static void firmware(const uint32_t *m, uint32_t len)
                 eos_in = 1;
                 eos_with_data = length != 0;
                 if (mp4_mode && !pending_tx) eos_drain();
+            }
+            if (pending_tx_now == 2) {
+                static uint8_t zbuf[1 << 16];
+                CHECK(length <= sizeof zbuf, "input %u bytes", length);
+                if (length > sizeof zbuf) length = sizeof zbuf;
+                pending_tx_now = 0;
+                zc_read(p[8 + 3], zbuf, length);
+                zc_in_reads++;
+                in_data(zbuf, length);
+                in_taken();
+                return;
             }
             if (pending_tx_now && ntxq) { pending_tx_now = 0; take_tx(); return; }
             pending_tx_now = 0;
@@ -613,18 +662,17 @@ static void firmware(const uint32_t *m, uint32_t len)
 
 typedef void stub_fn(uint32_t param, uint32_t reason, uint32_t h);
 
-/* the data for the input buffer whose message has been taken */
-static void take_tx(void)
+/* the data for the input buffer whose message has been taken (by bulk
+   transmit, or (0.4.12) read from its imported memory) */
+static void in_data(const uint8_t *src, uint32_t n)
 {
-    uint32_t n = txq_len[0];
-    CHECK(pending_tx && n == pending_tx, "transmit %u (expected %u)", n, pending_tx);
-    memcpy(got_stream + got_len, txq[0], n);
-    if (mp4_mode) mp4_piece(txq[0], n);
+    memcpy(got_stream + got_len, src, n);
+    if (mp4_mode) mp4_piece(src, n);
     got_len += n;
-    bulks_tx++;
-    memmove(txq[0], txq[1], sizeof txq[0] * (size_t)(ntxq - 1));
-    memmove(txq_len, txq_len + 1, sizeof txq_len[0] * (size_t)(ntxq - 1));
-    ntxq--;
+}
+
+static void in_taken(void)
+{
     if (vc_full) {                           /* (kept: given back by a flush or a disable) */
         CHECK(nheld < 32, "the full decoder's held inputs");
         if (nheld < 32) held[nheld++] = pending_tx_ctx;
@@ -639,6 +687,18 @@ static void take_tx(void)
     produce();
 }
 
+static void take_tx(void)
+{
+    uint32_t n = txq_len[0];
+    CHECK(pending_tx && n == pending_tx, "transmit %u (expected %u)", n, pending_tx);
+    in_data(txq[0], n);
+    bulks_tx++;
+    memmove(txq[0], txq[1], sizeof txq[0] * (size_t)(ntxq - 1));
+    memmove(txq_len, txq_len + 1, sizeof txq_len[0] * (size_t)(ntxq - 1));
+    ntxq--;
+    in_taken();
+}
+
 /* PCI_RAMAlloc: the only memory VCHIQ's bulk transfers handle (it assumes
    physically contiguous); every bulk range must lie inside one block */
 #define NBLOCKS 160
@@ -649,6 +709,7 @@ static int npci_blocks, pci_live, no_pci_mem;
    output buffers by bus address: SMEM; before, 16 MB apart, blocks after
    the 32nd were above it) */
 static uint32_t pci_phys[NBLOCKS], pci_phys_next;
+static int pci_high, pci_allocs;            /* (vcdec 0.4.14) from the pci_high'th PCI_RAMAlloc on, memory above 1 GB (as a Pi with more might give) */
 static void block_made(int b)
 {
     if (!b) pci_phys_next = 0x20000000u;
@@ -751,11 +812,11 @@ static void slow_return_all(void)
 {
     for (int i = 0; i < nslow; i++) {        /* back unread; their data dropped */
         const uint32_t *p = slowq[i] + 6;
-        if (p[8 + 5]) {
+        if (p[8 + 5] && !zc_in) {             /* ((0.4.12) zero copy: no data came) */
             CHECK(ntxq > 0, "a waiting input buffer's data missing");
-            memmove(txq[0], txq[1], sizeof txq[0] * (size_t)(ntxq - 1));
-            memmove(txq_len, txq_len + 1, sizeof txq_len[0] * (size_t)(ntxq - 1));
-            ntxq--;
+            if (ntxq > 0) memmove(txq[0], txq[1], sizeof txq[0] * (size_t)(ntxq - 1));
+            if (ntxq > 0) memmove(txq_len, txq_len + 1, sizeof txq_len[0] * (size_t)(ntxq - 1));
+            if (ntxq > 0) ntxq--;
         }
         buffer_back(1, p[3], 0, 0, UNKNOWN);
     }
@@ -813,7 +874,7 @@ static void late_rx_finish(void)
     X(au_n) X(au_pieces) X(au_pts) X(pending_pts) X(au_pts_seen) X(pending_flags) X(in_au) X(need_idr) \
     X(aus_decoded) X(n_au_pts) X(dpb) X(ready) X(ndpb) X(nready) X(flushed) X(last_out_pts) X(eos_with_data) \
     X(eos_lost) X(max_ready_pts) X(disc_seen) X(comp_cycles) X(flush_while_off) X(eos_then_flush) X(fifo_pts) \
-    X(nfifo) X(outq_len) X(noutq) X(deferred_len) X(ndeferred) X(deferred_ever) X(zc_out) X(out_data) X(zc_last_due)
+    X(nfifo) X(outq_len) X(noutq) X(deferred_len) X(ndeferred) X(deferred_ever) X(zc_out) X(out_data) X(zc_last_due) X(zc_in) X(vt_off) X(par_stop)
 typedef struct {
 #define X(v) __typeof__(v) v;
     INST_VARS
@@ -915,9 +976,10 @@ __attribute__((unused)) static void multi_cleaned(const char *what)
    smem_is_open: services open now */
 #define SMEM_HANDLE 0x5EDu
 #define SMEM_SLOTS 8
+static int smem_refuse_nth, smem_asked;      /* (vcdec 0.4.12) only the n'th import asked for refused (from 1) */
 static int smem_present = 1, smem_refuse_import, smem_chatty, smem_is_open, smem_imports, smem_frees, smem_dropped;
 static struct { int open, uses, nq; uint32_t q[8][8], qlen[8]; } smem_slot[SMEM_SLOTS];
-static struct { uint32_t bus, size, h; int live; } smem_imp[64];
+static struct { uint32_t bus, size, h; int live; } smem_imp[256];   /* (the fake's own limit; vc-sm-cma has none such: vcdec 0.4.12 imports 20 input buffers each) */
 static int nsmem_imp;
 static uint32_t smem_next_h;
 /* (vcdec 0.4.6) the program's one SMEM service has its own VCHIQ
@@ -951,6 +1013,20 @@ static void zc_write(uint32_t handle, const void *src, uint32_t n)
     CHECK(0, "zero copy into handle &%X, which isn't an imported buffer", handle);
 }
 
+static void zc_read(uint32_t handle, void *dst, uint32_t n)
+{
+    for (int i = 0; i < nsmem_imp; i++)
+        if (smem_imp[i].live && smem_imp[i].h == handle) {
+            uint32_t a = bus_to_logical(smem_imp[i].bus, n);
+            CHECK(n <= smem_imp[i].size && a, "zero copy: %u bytes from handle &%X (%u bytes)", n, handle, smem_imp[i].size);
+            if (a && n <= smem_imp[i].size) dma_read(dst, a, n);
+            else memset(dst, 0, n);
+            return;
+        }
+    CHECK(0, "zero copy from handle &%X, which isn't an imported buffer", handle);
+    memset(dst, 0, n);
+}
+
 static void smem_reply(int k, uint32_t w0, uint32_t w1)
 {
     CHECK(smem_slot[k].nq < 8, "SMEM reply queue");
@@ -981,8 +1057,9 @@ static _kernel_oserror *smem_swi(int n, uint32_t *R)
             CHECK(R[2] == 8 + 20 + 32 && m[2] == 1, "SMEM import: %u bytes, type %u", R[2], m[2]);
             CHECK(bus_to_logical(m[3], m[4]), "SMEM import of bus &%08X (%u bytes): not the program's memory", m[3], m[4]);
             for (i = 0; i < nsmem_imp && smem_imp[i].live; i++) {}
-            CHECK(i < 64, "SMEM: more than 64 imports live");
-            if (!smem_refuse_import && i < 64) {
+            CHECK(i < 256, "SMEM: more than 256 imports live");
+            smem_asked++;
+            if (!smem_refuse_import && smem_asked != smem_refuse_nth && i < 256) {
                 h = 0x1000u + smem_next_h++;   /* (never the same twice) */
                 smem_imp[i].bus = m[3]; smem_imp[i].size = m[4]; smem_imp[i].h = h; smem_imp[i].live = 1;
                 if (i == nsmem_imp) nsmem_imp++;
@@ -1014,6 +1091,14 @@ static _kernel_oserror *smem_swi(int n, uint32_t *R)
     return &err;
 }
 
+/* (vcdec 0.4.13) a message the VideoCore sends on its own, on the first open SMEM service */
+__attribute__((unused)) static int smem_push_own(uint32_t w0, uint32_t w1)
+{
+    for (int k = 0; k < SMEM_SLOTS; k++)
+        if (smem_slot[k].open) { smem_reply(k, w0, w1); return 1; }
+    return 0;
+}
+
 /* every import freed, the service closed */
 __attribute__((unused)) static int smem_live(void)
 {
@@ -1032,6 +1117,8 @@ _kernel_oserror *probe_swi(int n, _kernel_swi_regs *r)
     _kernel_oserror *he = NULL;
     if ((n == 0x59204 || n == 0x59205 || n == 0x59209 || n == 0x5920D || n == 0x5920E) && (R[0] & 0xFFFF) == SMEM_HANDLE)
         return smem_swi(n, R);
+    if (n == 0x1E && R[0] == 18)             /* (hwvideo) a module looked up: only VCHIQ, unless fake_no_vchiq */
+        return (fake_no_vchiq || strcmp((const char *)(uintptr_t)R[1], "VCHIQ")) ? &err : NULL;
     if (n == 0x1E && R[0] == 6 && R[3] == 76) {   /* the SMEM service's RMA block */
         void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         CHECK(!smem_stub, "a second SMEM RMA block while one is live");
@@ -1074,6 +1161,12 @@ _kernel_oserror *probe_swi(int n, _kernel_swi_regs *r)
     if (swi_hook && swi_hook(n, r, &he)) return he;
     switch (n) {
     case 0x42: R[0] = time_cs++; return NULL;
+    case 0x29:                                 /* OS_FSControl 37 (hwvideo 0.4.1's coda): Choices: isn't there; the rest as given */
+        CHECK(R[0] == 37, "OS_FSControl %u", (unsigned)R[0]);
+        if (!strncmp((const char *)(uintptr_t)R[1], "Choices:", 8)) return &err;
+        snprintf((char *)(uintptr_t)R[2], (size_t)R[5], "%s", (const char *)(uintptr_t)R[1]);
+        R[5] -= strlen((const char *)(uintptr_t)R[1]) + 1;
+        return NULL;
     case 0x591C5: {                          /* BCMSupport_SendTempPropertyBuffer: VC memory */
         uint32_t *b = (uint32_t *)(uintptr_t)R[0];
         CHECK(b[2] == 0x00010006, "property tag %08X", b[2]);
@@ -1085,6 +1178,7 @@ _kernel_oserror *probe_swi(int n, _kernel_swi_regs *r)
             void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
             stub = (uint32_t)(uintptr_t)p;
             R[2] = stub;
+            if (!multi) freed = 0;           /* (a new block: VCEncTest -A's second encoder after the first's went) */
             return NULL;
         }
         if (R[0] == 7) { freed++; CHECK(R[2] == stub, "freed another block"); return NULL; }
@@ -1230,9 +1324,11 @@ _kernel_oserror *probe_swi(int n, _kernel_swi_regs *r)
     case 0x59205: CHECK(uses > releases, "queue while not in use"); firmware((const uint32_t *)(uintptr_t)R[1], R[2]); return NULL;
     case 0x39: {
         const char *nm = (const char *)(uintptr_t)R[1];
-        R[0] = !strcmp(nm, "PCI_RAMAlloc") ? 0x50100 : !strcmp(nm, "PCI_RAMFree") ? 0x50101 : 0;
+        R[0] = !strcmp(nm, "PCI_RAMAlloc") ? 0x50100 : !strcmp(nm, "PCI_RAMFree") ? 0x50101 :
+               !strcmp(nm, "MWC_CurrentCore") ? MWC_CURRENTCORE : 0;
         return R[0] ? NULL : &err;
     }
+    case MWC_CURRENTCORE: fake_mwc_asks++; R[0] = fake_worker ? 3 : 0; return NULL;
     case 0x50100: {
         void *p;
         CHECK(R[1] == 4096, "PCI alignment %u", R[1]);
@@ -1243,8 +1339,9 @@ _kernel_oserror *probe_swi(int n, _kernel_swi_regs *r)
         p = mmap(NULL, (R[0] + 4095) & ~4095u, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         pci_lo[npci_blocks] = (uint32_t)(uintptr_t)p; pci_hi[npci_blocks] = (uint32_t)(uintptr_t)p + R[0];
         block_made(npci_blocks++);
+        if (pci_high && ++pci_allocs >= pci_high) pci_phys[npci_blocks - 1] = 0x48000000u + ((uint32_t)pci_allocs << 20);
         pci_live++;
-        R[0] = (uint32_t)(uintptr_t)p; R[1] = 0x01000000;
+        R[0] = (uint32_t)(uintptr_t)p; R[1] = pci_phys[npci_blocks - 1];
         return NULL;
     }
     case 0x50101:
@@ -1256,6 +1353,7 @@ _kernel_oserror *probe_swi(int n, _kernel_swi_regs *r)
         CHECK(0, "PCI_RAMFree of an unknown block");
         return &err;
     case 0x59203:                            /* BulkQueueTransmit */
+        CHECK(!zc_in, "a transmit (%u bytes) with zero copy on the input", R[2]);
         CHECK(in_pci(R[1], R[2]), "transmit from memory that isn't PCI_RAMAlloc'd");
         CHECK(uses > releases, "transmit while not in use");
         CHECK(R[3] == 4 && (R[1] & 3) == 0, "transmit flags %u", R[3]);
@@ -1358,7 +1456,9 @@ static void reset_fake(void)
     inst_reset();
     multi = 0; multi_room = 99; multi_full_way = 0; vc_full = 0; fake_gpu_mb = 76;
     zc_out = zc_refuse = bb_zc = zc_bulk_every = zc_this = zc_eos_early = zc_last_due = 0;
+    zc_in = zc_in_refuse = zc_in_reads = vt_off = vt_refuse = par_stop = par_refuse = params_other = colour_tagged = 0;
     zc_stale_after_flush = stale_due = 0; memset(out_data, 0, sizeof out_data);
+    smem_refuse_nth = smem_asked = 0; pci_high = pci_allocs = 0;
     smem_present = 1; smem_refuse_import = smem_chatty = smem_is_open = smem_imports = smem_frees = smem_dropped = 0;
     nsmem_imp = 0; smem_next_h = 0; memset(smem_slot, 0, sizeof smem_slot);
     smem_stub = 0; smem_stubs_claimed = smem_stubs_freed = 0;
