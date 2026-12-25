@@ -1,5 +1,23 @@
 # Changes
 
+## 1.20
+
+- **A new toolchain, 1.20, with UnixLib 5.0.3.18** (was 5.0.3.17), from
+  riscos-unixlib: see its
+  [release notes](https://github.com/adyoull/riscos-unixlib/releases/tag/v5.0.3.18).
+  Rebuild to pick it up; everything links unchanged. Use it in place of
+  1.19 if your program uses other cores (MWC).
+  - **A fault in a thread on another core is always reported.** About
+    once in 2,000 it wasn't, and a program waiting for that thread then
+    stopped the desktop.
+  - A signal handler that waits for a lock it can't get: the message now
+    says which lock, and who asked for it.
+- **The optional GCC 16 toolchain, 1.20,** is rebuilt against UnixLib 5.0.3.18.
+- **Releases are built on GitHub** (docs/CI.md): when riscos-unixlib has a
+  new release, `toolchain-release.yml` builds both toolchains, checks them,
+  and opens a pull request with a draft release; merging it publishes the
+  release. 1.20 itself was built by hand.
+
 ## 1.19
 
 - **A new toolchain, 1.19, with UnixLib 5.0.3.17** (was 5.0.3.16), from
