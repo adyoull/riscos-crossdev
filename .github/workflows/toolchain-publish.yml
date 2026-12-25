@@ -1,0 +1,78 @@
+# Publish a toolchain release that toolchain-release.yml prepared: when its
+# pull request is merged (a push to main that changes toolchain/PREBUILT),
+# or when toolchain-release.yml merged it itself, or by hand.
+#   1. The version is the one toolchain/PREBUILT names. If it's already
+#      tagged (a release pushed by hand), there's nothing to do.
+#   2. It needs a draft release of that version whose tarballs have the
+#      sha256s the PREBUILT files name; without one it does nothing.
+#   3. It tags main's commit vVERSION, publishes the release as the latest,
+#      moves mwc to main if that's a fast-forward, and starts docker.yml
+#      for the container image (a tag pushed by a workflow starts none).
+name: Toolchain publish
+
+on:
+  push:
+    branches: [main]
+    paths: [toolchain/PREBUILT]
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release to publish, e.g. 1.20 (default: the one toolchain/PREBUILT names)'
+        required: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Publish
+        env:
+          IN_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          named=$(grep -v '^#' toolchain/PREBUILT | grep . | sed -E 's/^riscos-crossdev-toolchain-([0-9.]+)-.*/\1/')
+          V=${IN_VERSION:-$named}
+          [ "$V" = "$named" ] || { echo "main's toolchain/PREBUILT names $named, not $V: merge its pull request first"; exit 1; }
+          if git ls-remote --exit-code origin "refs/tags/v$V" >/dev/null; then
+            echo "v$V is already tagged: nothing to do."; exit 0
+          fi
+          if [ "$(gh release view "v$V" --json isDraft --jq .isDraft 2>/dev/null)" != true ]; then
+            echo "No draft release v$V: nothing to publish (a release made by hand is tagged and published by hand)."; exit 0
+          fi
+          # The draft's tarballs are the ones PREBUILT names.
+          mkdir -p "$RUNNER_TEMP/assets"
+          for p in toolchain/PREBUILT toolchain/gcc16/PREBUILT; do
+            read -r f sum _ < <(grep -v '^#' "$p" | grep .)
+            case $f in *-$V-*) ;; *) echo "$p names $f, not a $V tarball: left as it is"; continue;; esac
+            gh release download "v$V" -p "$f" -D "$RUNNER_TEMP/assets" --clobber
+            echo "$sum  $RUNNER_TEMP/assets/$f" | sha256sum -c
+          done
+          ul=$(sed -nE 's/^unixlib-riscos-([0-9.]+)\.diff .*/\1/p' toolchain/SOURCES)
+          git config user.name "Andrew Youll"
+          git config user.email adyoull@users.noreply.github.com
+          git tag -a "v$V" -m "riscos-crossdev $V (UnixLib $ul)"
+          git push origin "v$V"
+          gh release edit "v$V" --draft=false --latest --tag "v$V" --target "$(git rev-parse HEAD)"
+          echo "published v$V"
+          if git fetch -q origin mwc && git merge-base --is-ancestor origin/mwc HEAD; then
+            git push origin HEAD:mwc && echo "mwc moved to main"
+          else
+            echo "::warning::mwc isn't behind main: left alone"
+          fi
+          gh workflow run docker.yml -f tag="v$V" -f latest=true && echo "started docker.yml for v$V"
+          git push origin --delete "toolchain-$V" 2>/dev/null || true

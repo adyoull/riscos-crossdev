@@ -34,7 +34,9 @@ compile() {  # name flags... file
 DK=$RISCOS_DEVKIT/include
 compile "unixlib: sound modules (SharedSoundBuffer, StreamManager, DigitalRenderer)" \
   -D_GNU_SOURCE -include unixlib/host/fake/prelude.h -Iunixlib/host/fake unixlib/host/fake/riscos.c
-compile "mesa: Wimp, screen, sprites (egl/fake_riscos.c)" -Imesa/egl/fake -Imesa/egl mesa/egl/fake_riscos.c
+# Its RISC3D part includes riscos-mesa's risc3d/lib/r3d.h, from outside the
+# harness, which isn't copied here: checked without it (FAKE_NO_R3D).
+compile "mesa: Wimp, screen, sprites (egl/fake_riscos.c)" -DFAKE_NO_R3D -Imesa/egl/fake -Imesa/egl mesa/egl/fake_riscos.c
 compile "mesa: the port runner (egl/portrun.c)" -Imesa/egl/fake -Imesa/egl mesa/egl/portrun.c
 compile "mesa: VideoOverlay (ovl/fake_ovl.c)" -Imesa/ovl/fake -Imesa/egl/fake -Imesa/egl mesa/ovl/fake_ovl.c
 compile "ffmpeg: AcornSSL (fake_acornssl.c)" -Iffmpeg/fake ffmpeg/fake_acornssl.c

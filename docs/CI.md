@@ -84,11 +84,12 @@ change moves down the chain one release at a time, and you approve each
 step:
 
 1. riscos-unixlib or riscos-mesa makes a release.
-2. The next day, riscos-crossdev's own workflow
-   (`.github/workflows/update-deps.yml`) opens a pull request moving
-   `devkit/DEVKIT` or `toolchain/SOURCES` to it, built and checked. You
-   merge it and release riscos-crossdev. A new UnixLib also needs a new
-   toolchain tarball (`make dist`).
+2. The next day, riscos-crossdev's own workflows pick it up:
+   - **a new riscos-unixlib** makes a whole new toolchain release
+     (`toolchain-release.yml`, below);
+   - **a new riscos-mesa** gets a pull request moving `devkit/DEVKIT` to
+     it, built and checked (`update-deps.yml`). You merge it and release
+     riscos-crossdev.
 3. The day after, every port whose `.riscos-deps` names riscos-crossdev
    (or riscos-mesa) gets a pull request, built with the new release.
 4. You merge, test on a Pi, and release the ports you want to. Releasing,
@@ -105,12 +106,58 @@ Nothing moves on unless you release, so you decide how far a change goes.
   (`setarch -R` needs a call Docker's default seccomp profile refuses). Skip
   TSan tests when they print that message, as riscos-vcmi does.
 
+## New toolchain releases, built on GitHub
+
+`.github/workflows/toolchain-release.yml` runs every day at 06:41 UTC, and
+by hand from the Actions tab. When riscos-unixlib's latest release is newer
+than the UnixLib `toolchain/SOURCES` names, it makes the next riscos-crossdev
+release with it (1.21 after 1.20), as was done by hand up to 1.20:
+
+1. `toolchain/deps-hook.sh` moves `toolchain/SOURCES` to the new UnixLib,
+   checked against the release's SHA256SUMS; `toolchain/bump-release.sh`
+   moves the version mentions in the docs and `.riscos-deps`, and adds a
+   CHANGELOG.md section.
+2. It builds the GCC 10.2 toolchain and QEMU from source (`make toolchain`),
+   and `toolchain/verify-unixlib.sh` checks that its `libunixlib.a` has the
+   same code as the one on riscos-unixlib's release, object by object.
+3. It builds the GCC 16 toolchain (`toolchain/gcc16/build.sh all`), packs
+   both, points the two PREBUILT files at them
+   (`toolchain/set-prebuilt.sh`) and regenerates fake/'s SWI list.
+4. `make check` with GCC 10.2, with GCC 16, and in a clean clone that
+   installs the new tarball (`make prebuilt`).
+5. It pushes the branch `toolchain-<version>`, makes a **draft** release
+   `v<version>` holding both tarballs (the text from
+   `toolchain/release-notes.sh`, with UnixLib's own notes), and opens a pull
+   request.
+
+It takes about an hour and a half. **Merging the pull request publishes
+the release** (`toolchain-publish.yml`): it tags the merge `v<version>`,
+checks the draft's tarballs against the PREBUILT files, publishes the
+release as the latest, moves `mwc` to `main`, and starts `docker.yml` for
+the image. The next day the ports get their pull requests as usual.
+
+- **Before merging,** try the tarball on a Pi (PI-TESTING.md), and say in
+  CHANGELOG.md's new section what the UnixLib changes, if you like.
+- **To release without waiting,** set the repository variable
+  `TOOLCHAIN_AUTO_RELEASE` to `true` (Settings > Secrets and variables >
+  Actions > Variables). It then merges and publishes by itself once every
+  check passes; nothing has run on RISC OS.
+- **If a build or check fails,** it still pushes the branch and opens a
+  draft pull request with the end of the output, and doesn't try that
+  UnixLib again while the branch is there. Fix it on the branch, or delete
+  the branch to have it retried.
+- **By hand:** run it from the Actions tab, with a UnixLib tag, a version
+  number, or "force" to rebuild the same UnixLib.
+- It needs "Read and write" workflow permissions and "Allow GitHub Actions
+  to create and approve pull requests" (Settings > Actions > General), as
+  update-deps.yml does.
+
 ## What this doesn't do
 
-- **It doesn't release anything.** A build that passes on Linux hasn't run
-  on RISC OS. Merge the update, test on a Pi, then tag a release yourself.
 - **It doesn't test on RISC OS.** The checks, the Fake RISC OS and QEMU run
-  in the image; the Pi is still yours to test on (PI-TESTING.md).
+  on Linux; the Pi is still yours to test on (PI-TESTING.md). Only
+  toolchain-release.yml, with TOOLCHAIN_AUTO_RELEASE on, releases anything
+  by itself.
 
 ## How the image is made
 

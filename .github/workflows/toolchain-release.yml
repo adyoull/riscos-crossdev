@@ -1,0 +1,254 @@
+# A new toolchain release when riscos-unixlib has a new release. Every day
+# (or by hand) it compares riscos-unixlib's latest release with the UnixLib
+# toolchain/SOURCES names. When it's newer:
+#   1. toolchain/deps-hook.sh and toolchain/bump-release.sh move SOURCES,
+#      .riscos-deps, the docs and CHANGELOG.md to it, as the next release
+#      (1.20 after 1.19);
+#   2. it builds the GCC 10.2 toolchain and QEMU (make toolchain), checks its
+#      libunixlib.a against the release's, and builds the GCC 16 toolchain;
+#   3. packs both, points the PREBUILT files at them, regenerates fake/'s
+#      SWI list, and runs make check with both and in a clean clone;
+#   4. pushes the branch toolchain-<version>, makes a DRAFT release
+#      v<version> with the two tarballs, and opens a pull request.
+# Merging the pull request publishes the draft (toolchain-publish.yml).
+# With the repository variable TOOLCHAIN_AUTO_RELEASE set to true, it merges
+# and publishes by itself once everything passes: nothing then waits for a
+# test on RISC OS.
+#
+# If the build or a check fails, it still pushes the branch and opens a pull
+# request saying so (no draft release), and doesn't try that UnixLib again
+# while the branch exists: delete the branch to have it retried.
+#
+# Needs, in Settings > Actions > General: "Workflow permissions: Read and
+# write" and "Allow GitHub Actions to create and approve pull requests".
+name: Toolchain release
+
+on:
+  schedule:
+    - cron: '41 6 * * *'         # every day, 06:41 UTC
+  workflow_dispatch:
+    inputs:
+      unixlib:
+        description: 'riscos-unixlib tag, e.g. v5.0.3.18 (default: its latest release)'
+        required: false
+      version:
+        description: 'Release number, e.g. 1.20 (default: the next after toolchain/PREBUILT)'
+        required: false
+      force:
+        description: 'Build even if toolchain/SOURCES already names that UnixLib'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: toolchain-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JOBS: 4
+    outputs:
+      version: ${{ steps.what.outputs.version }}
+      merged: ${{ steps.merge.outputs.merged }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: What to build
+        id: what
+        env:
+          IN_UNIXLIB: ${{ inputs.unixlib }}
+          IN_VERSION: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          have=$(sed -nE 's/^unixlib-riscos-([0-9.]+)\.diff .*/\1/p' toolchain/SOURCES)
+          want=${IN_UNIXLIB:-$(gh api repos/adyoull/riscos-unixlib/releases/latest --jq .tag_name)}
+          want=${want#v}
+          old=$(grep -v '^#' toolchain/PREBUILT | grep . | sed -E 's/^riscos-crossdev-toolchain-([0-9.]+)-.*/\1/')
+          echo "toolchain/SOURCES: UnixLib $have; riscos-unixlib: $want; toolchain/PREBUILT: $old"
+          go=true
+          if [ "$want" = "$have" ] && [ "$FORCE" != true ]; then
+            echo "Nothing new."; go=false
+          elif [ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | tail -1)" != "$want" ]; then
+            echo "$want is older than $have: left alone."; go=false
+          fi
+          if [ -n "$IN_VERSION" ]; then version=$IN_VERSION
+          else version=${old%.*}.$(( ${old##*.} + 1 )); fi
+          if [ "$go" = true ]; then
+            if git ls-remote --exit-code origin "refs/heads/toolchain-$version" >/dev/null; then
+              echo "The branch toolchain-$version is already there: delete it to build again."; go=false
+            elif git ls-remote --exit-code origin "refs/tags/v$version" >/dev/null; then
+              echo "v$version is already tagged: give another version."; go=false
+            fi
+          fi
+          { echo "go=$go"; echo "have=$have"; echo "want=$want"; echo "old=$old"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
+
+      - name: Room on the disk
+        if: steps.what.outputs.go == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Packages
+        if: steps.what.outputs.go == 'true'
+        run: |
+          sudo apt-get update
+          # As docs/SETUP.md, and update-deps.yml.
+          sudo apt-get install -y gcc-13-multilib gcc-arm-linux-gnueabihf \
+            libc6-dev-armhf-cross libglib2.0-0t64 libcairo2-dev gawk zip unzip cmake \
+            autogen autoconf2.69 autoconf2.64 automake1.11 automake libtool texinfo \
+            gperf flex bison m4 ninja-build libglib2.0-dev python3-venv
+          pip install --break-system-packages unicorn
+
+      - name: Move to UnixLib ${{ steps.what.outputs.want }} as ${{ steps.what.outputs.version }}
+        if: steps.what.outputs.go == 'true'
+        env:
+          HAVE: ${{ steps.what.outputs.have }}
+          WANT: ${{ steps.what.outputs.want }}
+          V: ${{ steps.what.outputs.version }}
+        run: |
+          git config user.name "Andrew Youll"
+          git config user.email adyoull@users.noreply.github.com
+          git switch -c "toolchain-$V"
+          toolchain/deps-hook.sh riscos-unixlib "v$HAVE" "v$WANT"
+          toolchain/bump-release.sh "$V"
+          git commit -qam "$V: UnixLib $WANT"
+          : > "$RUNNER_TEMP/build.log"
+
+      - name: Build the GCC 10.2 toolchain and QEMU
+        if: steps.what.outputs.go == 'true'
+        run: |
+          set -o pipefail
+          make toolchain 2>&1 | tee -a "$RUNNER_TEMP/build.log" | grep '^===' || { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+          rm -rf toolchain/work qemu/work
+
+      - name: Its libunixlib.a is the release's
+        if: steps.what.outputs.go == 'true'
+        env:
+          WANT: ${{ steps.what.outputs.want }}
+        run: |
+          set -o pipefail
+          gh release download "v$WANT" -R adyoull/riscos-unixlib -p libunixlib.a -p SHA256SUMS -D "$RUNNER_TEMP/ul"
+          (cd "$RUNNER_TEMP/ul" && grep ' libunixlib.a$' SHA256SUMS | sha256sum -c)
+          toolchain/verify-unixlib.sh "$RUNNER_TEMP/ul/libunixlib.a" 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - name: Pack it
+        if: steps.what.outputs.go == 'true'
+        env:
+          V: ${{ steps.what.outputs.version }}
+        run: toolchain/package.sh "$V"
+
+      - name: Build and pack the GCC 16 toolchain
+        if: steps.what.outputs.go == 'true'
+        env:
+          V: ${{ steps.what.outputs.version }}
+        run: |
+          set -o pipefail
+          export GCC16_TOOLCHAIN=$PWD/toolchain/env-gcc16
+          toolchain/gcc16/build.sh all 2>&1 | tee -a "$RUNNER_TEMP/build.log" | grep '^===' || { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+          rm -rf toolchain/work-gcc16
+          toolchain/gcc16/package.sh "$V"
+
+      - name: Point PREBUILT at them; fake/'s SWI list
+        if: steps.what.outputs.go == 'true'
+        env:
+          V: ${{ steps.what.outputs.version }}
+          WANT: ${{ steps.what.outputs.want }}
+        run: |
+          fake/gen-swinames.sh
+          git add fake && git commit -qm "fake/: the SWI list names UnixLib $WANT" || true
+          toolchain/set-prebuilt.sh "$V"
+          git commit -qam "$V: the toolchain tarball (and the GCC 16 one)"
+
+      - name: make check (GCC 10.2, GCC 16, a clean clone)
+        if: steps.what.outputs.go == 'true'
+        env:
+          V: ${{ steps.what.outputs.version }}
+        run: |
+          set -o pipefail
+          { make check && RISCOS_TOOLCHAIN=$PWD/toolchain/env-gcc16 make check; } 2>&1 | tee -a "$RUNNER_TEMP/build.log" | grep '^== all checks passed' ||
+            { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+          git worktree add -q "$RUNNER_TEMP/clean" HEAD
+          mkdir -p "$RUNNER_TEMP/clean/toolchain/dl"
+          cp "out/riscos-crossdev-toolchain-$V-x86_64-linux.tar.xz" "$RUNNER_TEMP/clean/toolchain/dl/"
+          (cd "$RUNNER_TEMP/clean" && env -u RISCOS_TOOLCHAIN make prebuilt check) 2>&1 | tee -a "$RUNNER_TEMP/build.log" | grep '^== all checks passed' ||
+            { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+
+      - name: Branch, draft release and pull request
+        if: steps.what.outputs.go == 'true'
+        env:
+          V: ${{ steps.what.outputs.version }}
+          WANT: ${{ steps.what.outputs.want }}
+          AUTO: ${{ vars.TOOLCHAIN_AUTO_RELEASE }}
+        run: |
+          gh release view "v$WANT" -R adyoull/riscos-unixlib --json body --jq .body > "$RUNNER_TEMP/ul-notes.md" || : > "$RUNNER_TEMP/ul-notes.md"
+          toolchain/release-notes.sh "$V" "$RUNNER_TEMP/ul-notes.md"
+          git push origin "HEAD:refs/heads/toolchain-$V"
+          gh release create "v$V" --draft --title "riscos-crossdev $V" --target "toolchain-$V" \
+            --notes-file "out/RELEASE-NOTES-$V.md" \
+            "out/riscos-crossdev-toolchain-$V-x86_64-linux.tar.xz" \
+            "out/riscos-crossdev-toolchain-gcc16-$V-x86_64-linux.tar.xz"
+          {
+            echo "riscos-unixlib released $WANT, so this is **riscos-crossdev $V** with it, built and checked on GitHub:"
+            echo
+            echo "- both toolchains built from source; the toolchain's \`libunixlib.a\` has the release's code in every object;"
+            echo "- \`make check\` passed with GCC 10.2, with GCC 16, and in a clean clone with the new tarball;"
+            echo "- the tarballs are on the **draft** release v$V."
+            echo
+            if [ "$AUTO" = true ]; then
+              echo "TOOLCHAIN_AUTO_RELEASE is on: this was merged and released without a test on RISC OS."
+            else
+              echo "**Merging this publishes v$V** (toolchain-publish.yml). Nothing has run on RISC OS: try the tarball on a Pi first (docs/PI-TESTING.md). Before merging, CHANGELOG.md's $V section can say what the new UnixLib changes."
+            fi
+          } > "$RUNNER_TEMP/pr.md"
+          gh pr create --base main --head "toolchain-$V" --title "riscos-crossdev $V (UnixLib $WANT)" --body-file "$RUNNER_TEMP/pr.md"
+
+      - name: Merge, if TOOLCHAIN_AUTO_RELEASE is on
+        id: merge
+        if: steps.what.outputs.go == 'true' && vars.TOOLCHAIN_AUTO_RELEASE == 'true'
+        env:
+          V: ${{ steps.what.outputs.version }}
+        run: |
+          gh pr merge "toolchain-$V" --merge --delete-branch=false
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+
+      - name: If it failed, say so in a pull request
+        if: failure() && steps.what.outputs.go == 'true'
+        env:
+          V: ${{ steps.what.outputs.version }}
+          WANT: ${{ steps.what.outputs.want }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ "$(git branch --show-current)" = "toolchain-$V" ] || exit 0
+          git commit -qam "$V: work in progress (the build failed)" 2>/dev/null || true
+          git push -f origin "HEAD:refs/heads/toolchain-$V"
+          {
+            echo "riscos-unixlib released $WANT, but **building or checking riscos-crossdev $V with it failed**: see [the run]($RUN). The end of the output:"
+            echo
+            echo '```'
+            tail -40 "$RUNNER_TEMP/build.log" 2>/dev/null || echo "(no output)"
+            echo '```'
+            echo
+            echo "It won't be tried again while this branch exists. Fix it here, or delete the branch to have it retried."
+          } > "$RUNNER_TEMP/pr.md"
+          gh pr create --base main --head "toolchain-$V" --draft --title "riscos-crossdev $V (UnixLib $WANT): the build failed" --body-file "$RUNNER_TEMP/pr.md" || true
+
+  publish:
+    needs: release
+    if: needs.release.outputs.merged == 'true'
+    uses: ./.github/workflows/toolchain-publish.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+    permissions:
+      contents: write
+      actions: write

@@ -161,7 +161,9 @@ Monday and opens a pull request when a port's fakes have changed.
 | `.github/workflows/docker.yml` | For each release tag (or by hand): build the image, `make check` in it, build `examples/wimp` as a port would, publish `ghcr.io/adyoull/riscos-crossdev:<version>` and `:latest` |
 | `ci/riscos-build.yml` | For a port's repository: build in the image named by the `riscos-crossdev` line of `.riscos-deps`, on every push and pull request; keep the zips |
 | `ci/riscos-deps-update.yml` | For a port's repository: daily, when anything in `.riscos-deps` has a newer release, move the pin (and run `ci/riscos-deps-hook.sh`), build, and open a pull request |
-| `.riscos-deps`, `toolchain/deps-hook.sh`, `.github/workflows/update-deps.yml` | riscos-crossdev's own: daily pull requests when riscos-mesa or riscos-unixlib has a newer release |
+| `.riscos-deps`, `toolchain/deps-hook.sh`, `.github/workflows/update-deps.yml` | riscos-crossdev's own: daily pull requests when riscos-mesa has a newer release |
+| `.github/workflows/toolchain-release.yml` | riscos-crossdev's own: daily, when riscos-unixlib has a newer release, build both toolchains with it, check them, make a draft release and open a pull request (`toolchain/bump-release.sh`, `verify-unixlib.sh`, `set-prebuilt.sh`, `release-notes.sh`) |
+| `.github/workflows/toolchain-publish.yml` | When that pull request is merged: tag it, publish the draft release, move `mwc`, start `docker.yml` |
 
 `docs/CI.md` explains them.
 

@@ -1,11 +1,10 @@
 # riscos-crossdev's own dependency updates: once a day, see whether
 # riscos-mesa (the devkit) or riscos-unixlib (in the toolchain) has a newer
-# release than .riscos-deps names. If one has, update devkit/DEVKIT or
-# toolchain/SOURCES (toolchain/deps-hook.sh), build and check, and open a
-# pull request saying whether that worked. It never merges or releases:
-# a new UnixLib also needs a new toolchain tarball (make dist,
-# toolchain/PREBUILT) and a release, by hand. The ports use the same
-# mechanism from ci/riscos-deps-update.yml.
+# release than .riscos-deps names. If one has, update devkit/DEVKIT
+# (toolchain/deps-hook.sh), build and check, and open a pull request saying
+# whether that worked. It never merges or releases. A new riscos-unixlib is
+# left to toolchain-release.yml, which makes a whole toolchain release. The
+# ports use the same mechanism from ci/riscos-deps-update.yml.
 name: Dependency updates
 
 on:
@@ -32,6 +31,8 @@ jobs:
           cp .riscos-deps "$RUNNER_TEMP/deps.in"
           while read -r name tag _; do
             case $name in ''|'#'*) continue;; esac
+            # A new UnixLib is a new toolchain release: toolchain-release.yml.
+            [ "$name" = riscos-unixlib ] && { echo "riscos-unixlib: see toolchain-release.yml"; continue; }
             repo=$name; case $repo in */*) ;; *) repo=adyoull/$repo;; esac
             latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2>/dev/null || true)
             # Only ever forwards: a "latest" release older than the pin
