@@ -99,7 +99,7 @@ each one fakes is in `fake/ports/README.md`.
 ## SWI numbers, in `fake/swinames.h`
 
 <!-- swis -->
-Every SWI number in UnixLib's `swis.h` (riscos-unixlib, UnixLib 5.0.3.17, as installed in the toolchain): 982.
+Every SWI number in UnixLib's `swis.h` (riscos-unixlib, UnixLib 5.0.3.18, as installed in the toolchain): 982.
 
 The ports' `swis.h` copies define 178 SWI numbers between them (51 different SWIs). All of them are in UnixLib's, with the same numbers.
 
