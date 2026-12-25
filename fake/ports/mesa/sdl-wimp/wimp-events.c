@@ -1,12 +1,16 @@
+#include <stdarg.h>
+#include <strings.h>
 /*
  * wimp-events.c - host test of the SDL RISC OS driver's Wimp event
  * handling (SDL_riscosevents.c): quitting from the desktop
- * (Message_PreQuit, Message_Quit), the close icon, the icon bar menu, the
+ * (Message_PreQuit, Message_Quit), the close icon, the icon bar menu (its
+ * place, options and Info box), the
  * keys handed to the Wimp, and key presses and auto-repeat read from the
  * keyboard (OS_Byte 121/129, delay and rate from OS_Byte 196), the mouse,
  * the pointer kept off the screen's bottom over a full window (so the
  * icon bar doesn't come forward over a full screen game), the input focus
- * as SDL's keyboard focus, SDL_WarpMouseInWindow and relative mouse mode.
+ * as SDL's keyboard focus, SDL_WarpMouseInWindow and relative mouse mode,
+ * and files dropped on the program (Message_DataLoad).
  *
  * The driver file is compiled in here (#include), so its static functions
  * can be given Wimp_Poll blocks directly. The SWIs it calls are recorded by
@@ -75,6 +79,41 @@ static int fake_ptr_on, fake_ptr[2], fake_ptr_icon = -1;     /* -1: the work are
 static int fake_vis_x0 = 100, fake_vis_y1 = 900;            /* the window's visible area */
 static unsigned char fake_box[9];                           /* the last OS_Word 21,1 block */
 static int n_pointer_set;                                   /* OS_Word 21,3 calls */
+/* System variables (OS_ReadVarVal, OS_SetVarVal) and hints (SDL_GetHint) */
+#define FAKE_VARS 8
+typedef struct { char name[64]; char value[512]; } FakeVar;
+static FakeVar fake_vars[FAKE_VARS], fake_hints[FAKE_VARS];
+static _kernel_oserror err_not_found = { 0x124, "System variable not found" };
+static _kernel_oserror err_overflow = { 0x1E4, "Buffer overflow" };
+static const char *fake_lookup(FakeVar *t, const char *name)
+{
+    int i;
+    for (i = 0; i < FAKE_VARS; i++)
+        if (t[i].name[0] && strcmp(t[i].name, name) == 0)
+            return t[i].value;
+    return NULL;
+}
+static void fake_set(FakeVar *t, const char *name, const char *value)
+{
+    int i, free_slot = -1;
+    for (i = 0; i < FAKE_VARS; i++) {
+        if (t[i].name[0] && strcmp(t[i].name, name) == 0)
+            break;
+        if (!t[i].name[0] && free_slot < 0)
+            free_slot = i;
+    }
+    if (i == FAKE_VARS)
+        i = free_slot;
+    if (i < 0)
+        return;
+    if (value) {
+        snprintf(t[i].name, sizeof t[i].name, "%s", name);
+        snprintf(t[i].value, sizeof t[i].value, "%s", value);
+    } else
+        t[i].name[0] = 0;
+}
+
+static int fake_xwind = 1919;  /* XWindLimit: the screen's last pixel across */
 
 _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out)
 {
@@ -108,21 +147,39 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
     case OS_Mouse:
         out->r[0] = fake_ptr[0]; out->r[1] = fake_ptr[1]; out->r[2] = 0;
         break;
-    case OS_ReadModeVariable:   /* a 1920x1080 screen, 2 OS units per pixel */
-        out->r[2] = in->r[1] == 11 ? 1919 : in->r[1] == 12 ? 1079 : 1;
+    case OS_ReadModeVariable:   /* a 1920x1080 screen (fake_xwind), 2 OS units per pixel */
+        out->r[2] = in->r[1] == 11 ? fake_xwind : in->r[1] == 12 ? 1079 : 1;
         break;
     case OS_Word:
         if (in->r[0] == 21 && *(unsigned char *)(intptr_t)in->r[1] == 1)
             memcpy(fake_box, (void *)(intptr_t)in->r[1], sizeof fake_box);
         if (in->r[0] == 21 && *(unsigned char *)(intptr_t)in->r[1] == 3) {   /* move the pointer */
             const unsigned char *b = (const unsigned char *)(intptr_t)in->r[1];
-            fake_ptr[0] = (short)(b[1] | b[2] << 8);
-            fake_ptr[1] = (short)(b[3] | b[4] << 8);
+            /* as RISC OS: on a whole pixel (2 OS units here), whatever
+               was asked for (the pointer is read back there) */
+            fake_ptr[0] = (short)(b[1] | b[2] << 8) & ~1;
+            fake_ptr[1] = (short)(b[3] | b[4] << 8) & ~1;
             n_pointer_set++;
         }
         break;
     case OS_ReadMonotonicTime:
         out->r[0] = (int)(ticks / 10);
+        break;
+    case OS_ReadVarVal: {       /* as RISC OS: an error if unset or if it doesn't fit */
+        const char *v = fake_lookup(fake_vars, (const char *)(intptr_t)in->r[0]);
+        if (!v)
+            return &err_not_found;
+        if ((int)strlen(v) > in->r[2])
+            return &err_overflow;
+        memcpy((void *)(intptr_t)in->r[1], v, strlen(v));
+        out->r[2] = (int)strlen(v);
+        break;
+    }
+    case Wimp_CreateWindow:
+        out->r[0] = 0x7700 + ncalls;        /* a new handle each time */
+        break;
+    case OS_SetVarVal:
+        fake_set(fake_vars, (const char *)(intptr_t)in->r[0], (const char *)(intptr_t)in->r[1]);
         break;
     default:
         break;
@@ -197,10 +254,56 @@ size_t SDL_strlcpy_REAL(char *d, const char *s, size_t n) { snprintf(d, n, "%s",
 size_t SDL_strlen_REAL(const char *s) { return strlen(s); }
 char *SDL_getenv_REAL(const char *n) { return getenv(n); }
 int SDL_atoi_REAL(const char *s) { return atoi(s); }
+/* (David Sharp's icon bar menu, 20.3.5-27; and the threads' wait) */
+const char *SDL_GetHint_REAL(const char *n) { return fake_lookup(fake_hints, n); }
+/* blocks the driver hands to SWIs must be below 4 GB, as the statics are
+   (-no-pie): a small heap of its own, never given back */
+static char low_heap[1 << 20];
+static size_t low_used;
+void *SDL_malloc_REAL(size_t n)
+{
+    void *p;
+    if (low_used + n > sizeof low_heap) return NULL;
+    p = low_heap + low_used;
+    low_used += (n + 15) & ~(size_t)15;
+    return p;
+}
+void SDL_free_REAL(void *p) { (void) p; }
+char *SDL_strdup_REAL(const char *s) { char *d = SDL_malloc_REAL(strlen(s) + 1); if (d) strcpy(d, s); return d; }
+int SDL_memcmp_REAL(const void *a, const void *b, size_t n) { return memcmp(a, b, n); }
+Uint32 SDL_WasInit_REAL(Uint32 f) { (void) f; return 0; }
+char *SDL_strchr_REAL(const char *s, int c) { return strchr(s, c); }
+int SDL_strcasecmp_REAL(const char *a, const char *b) { return strcasecmp(a, b); }
+int SDL_snprintf_REAL(char *d, size_t n, const char *f, ...)
+{
+    va_list ap;
+    int r;
+    va_start(ap, f);
+    r = vsnprintf(d, n, f, ap);
+    va_end(ap);
+    return r;
+}
+const char *RISCOS_AppDir(void) { return ""; }
+void RISCOS_WimpKeepOnScreen(SDL_VideoDevice *v) { (void) v; }
 void *SDL_memset_REAL(void *d, int c, size_t n) { return memset(d, c, n); }
 void *SDL_memcpy_REAL(void *d, const void *s, size_t n) { return memcpy(d, s, n); }
 int SDL_Error_REAL(SDL_errorcode c) { return -1; }
 int SDL_SendQuit(void) { n_sdl_quit++; return 1; }
+static char dropped[256];
+static int n_drop_file, n_drop_complete;
+static SDL_Window *drop_window, *drop_complete_window;
+static Uint8 dropfile_state = SDL_ENABLE;   /* SDL_EventState(SDL_DROPFILE, ...) */
+int SDL_SendDropFile(SDL_Window *w, const char *file)
+{
+    drop_window = w; n_drop_file++; SDL_strlcpy(dropped, file, sizeof dropped); return 1;
+}
+int SDL_SendDropComplete(SDL_Window *w) { drop_complete_window = w; n_drop_complete++; return 1; }
+Uint8 SDL_EventState_REAL(Uint32 type, int state)
+{
+    if (type != SDL_DROPFILE) return SDL_ENABLE;
+    if (state != SDL_QUERY) dropfile_state = (Uint8)state;
+    return dropfile_state;
+}
 int SDL_SendAppEvent(SDL_EventType t) { if (t == SDL_APP_TERMINATING) n_app_terminating++; return 1; }
 int SDL_SendWindowEvent(SDL_Window *w, Uint8 e, int d1, int d2)
 {
@@ -249,8 +352,15 @@ static void prequit(int size, int flags)
 static void menu_quit(void)
 {
     RISCOS_PollBlock event;
+    /* the icon bar menu opened (Menu on the icon), then its last item,
+       Quit (Info, Help when there is a !Help, the options, Quit) */
     SDL_zero(event);
-    event.menu[0] = 0;
+    event.click.window = -2;
+    event.click.icon = vdata.iconbar_icon;
+    event.click.buttons = 2;
+    wimp_event(6, &event);
+    SDL_zero(event);
+    event.menu[0] = riscos_menu_count - 1;
     event.menu[1] = -1;
     wimp_event(9, &event);
 }
@@ -348,6 +458,131 @@ static void test_close_and_menu(void)
     CHECK(n_sdl_quit == 1 && n_close_events == 0, "icon bar menu Quit: SDL_QUIT");
 }
 
+/* The icon bar menu's place and options, and its Info box (after 20.3.5-27) */
+static void open_menu(void)
+{
+    RISCOS_PollBlock event;
+    SDL_zero(event);
+    event.click.window = -2;
+    event.click.icon = vdata.iconbar_icon;
+    event.click.buttons = 2;
+    wimp_event(6, &event);
+}
+
+/* Wimp_CreateWindow's block for the Info box, as RISCOS_InfoWindow makes it */
+typedef struct {
+    int visible[4];
+    int scroll[2];
+    int behind;
+    unsigned int flags;
+    unsigned char colours[8];
+    int extent[4];
+    unsigned int title_flags;
+    unsigned int button_type;
+    int sprite_area;
+    short min_w, min_h;
+    const char *title_buffer;
+    const char *title_validation;
+    int title_length;
+    int icon_count;
+    RISCOS_InfoIcon icons[10];
+} InfoBlock;
+
+static void test_menu_and_info(void)
+{
+    _kernel_swi_regs r;
+    char longvalue[256], list[300];
+    const InfoBlock *b;
+    int i;
+
+    SDL_zero(r);
+    /* Info, two options, Quit (no !Help): 4 items and two dotted lines */
+    reset();
+    fake_set(fake_hints, "SDL_RISCOS_MENU_OPTIONS", "Shadows=Test$Shadows;Full screen=Test$Full");
+    open_menu();
+    CHECK(riscos_menu_count == 4, "Info, two options and Quit (%d items)", riscos_menu_count);
+    CHECK(calls_to(Wimp_CreateMenu, &r, NULL) == 1, "the menu opened");
+    CHECK(r.r[3] == 96 + 4 * 44 + 2 * 24, "its top allows for the two dotted lines (y %d)", r.r[3]);
+    fake_set(fake_hints, "SDL_RISCOS_MENU_OPTIONS", NULL);
+
+    reset();
+    open_menu();
+    calls_to(Wimp_CreateMenu, &r, NULL);
+    CHECK(riscos_menu_count == 2 && r.r[3] == 96 + 2 * 44, "no options, no dotted lines (y %d)", r.r[3]);
+
+    /* a list longer than any fixed buffer, from the variable */
+    reset();
+    list[0] = 0;
+    for (i = 1; i <= 4; i++) {
+        char item[80];
+        snprintf(item, sizeof item, "Option %d=Test$AVeryLongVariableNameForTheOptionNumber%d__________;", i, i);
+        strcat(list, item);
+    }
+    CHECK(strlen(list) > 250, "a long option list (%d characters)", (int)strlen(list));
+    fake_set(fake_vars, "SDL_RISCOS_MENU_OPTIONS", list);
+    open_menu();
+    CHECK(riscos_options == 4, "all four options from a long variable (%d)", riscos_options);
+    CHECK(strcmp(riscos_option_label[3], "Option 4") == 0, "the last one's label (%s)", riscos_option_label[3]);
+    fake_set(fake_vars, "SDL_RISCOS_MENU_OPTIONS", NULL);
+
+    /* a value longer than 63 characters is held whole, in a field sized for it */
+    reset();
+    memset(longvalue, 'x', 60);
+    longvalue[60] = 0;
+    fake_set(fake_hints, "SDL_RISCOS_APP_PURPOSE", longvalue);
+    open_menu();
+    CHECK(calls_to(Wimp_CreateWindow, &r, NULL) == 1, "the Info box made again for the new hint");
+    CHECK(calls_to(Wimp_DeleteWindow, NULL, NULL) == 1, "and the old one deleted");
+    b = calls_to(Wimp_CreateWindow, NULL, NULL) ? (const InfoBlock *)(intptr_t)r.r[1] : NULL;
+    CHECK(b && b->icon_count == 4, "two rows, Name and Purpose (%d icons)", b ? b->icon_count : -1);
+    CHECK(b && strcmp(b->icons[2].buffer, longvalue) == 0, "the 60 character value whole (%d)",
+          b ? (int)strlen(b->icons[2].buffer) : -1);
+    CHECK(b && b->icons[2].x1 - b->icons[2].x0 == 16 * 60 + 48, "its field sized for it (%d)",
+          b ? b->icons[2].x1 - b->icons[2].x0 : -1);
+    CHECK(b && (b->icons[2].flags & 8), "and centred");
+
+    /* a longer one: held whole, but the field stops at 1200 OS units and the text is cut off */
+    reset();
+    memset(longvalue, 'y', 250);
+    longvalue[250] = 0;
+    fake_set(fake_hints, "SDL_RISCOS_APP_PURPOSE", longvalue);
+    open_menu();
+    b = calls_to(Wimp_CreateWindow, &r, NULL) == 1 ? (const InfoBlock *)(intptr_t)r.r[1] : NULL;
+    CHECK(b && strcmp(b->icons[2].buffer, longvalue) == 0, "the 250 character value held whole (%d)",
+          b ? (int)strlen(b->icons[2].buffer) : -1);
+    CHECK(b && b->icons[2].x1 - b->icons[2].x0 == 1200, "its field no wider than 1200 (%d)",
+          b ? b->icons[2].x1 - b->icons[2].x0 : -1);
+    CHECK(b && b->extent[2] == 192 + 1200, "nor the box (%d)", b ? b->extent[2] : -1);
+    CHECK(b && !(b->icons[2].flags & 8), "and left aligned, so its start shows");
+    CHECK(b && (b->icons[0].flags & 8), "a short value beside it still centred");
+
+    /* on a narrow screen (640 pixels, 1280 OS units) the box fits the screen */
+    reset();
+    fake_xwind = 639;
+    longvalue[0] = 'z';     /* a change, so the box is made again */
+    fake_set(fake_hints, "SDL_RISCOS_APP_PURPOSE", longvalue);
+    open_menu();
+    b = calls_to(Wimp_CreateWindow, &r, NULL) == 1 ? (const InfoBlock *)(intptr_t)r.r[1] : NULL;
+    CHECK(b && b->extent[2] == 1280 - 128, "a narrow screen: the box fits it with a margin (%d)",
+          b ? b->extent[2] : -1);
+    fake_xwind = 1919;
+
+    /* unchanged: the same box; a hint set later: made again */
+    reset();
+    open_menu();
+    CHECK(calls_to(Wimp_CreateWindow, NULL, NULL) == 0, "unchanged hints: the same Info box");
+    reset();
+    fake_set(fake_hints, "SDL_RISCOS_APP_VERSION", "1.2");
+    open_menu();
+    CHECK(calls_to(Wimp_CreateWindow, &r, NULL) == 1 && calls_to(Wimp_DeleteWindow, NULL, NULL) == 1,
+          "a hint set after the first menu: the Info box made again");
+    b = calls_to(Wimp_CreateWindow, NULL, NULL) ? (const InfoBlock *)(intptr_t)r.r[1] : NULL;
+    CHECK(b && b->icon_count == 6 && strcmp(b->icons[4].buffer, "1.2") == 0, "with the version (%d icons)",
+          b ? b->icon_count : -1);
+    fake_set(fake_hints, "SDL_RISCOS_APP_PURPOSE", NULL);
+    fake_set(fake_hints, "SDL_RISCOS_APP_VERSION", NULL);
+}
+
 static void test_quit(void)
 {
     reset();
@@ -407,6 +642,67 @@ static void test_mode_change(void)
     CHECK(n_window_mode_changed == 1 && mode_change_order == 12,
           "then the window fitted to the new mode (after the desktop mode: %d)", mode_change_order);
     CHECK(n_sdl_quit == 0 && calls_to(Wimp_SendMessage, NULL, NULL) == 0, "and nothing else");
+}
+
+/* Message_DataLoad: a file dropped on the window or the icon bar icon is
+   acknowledged (Message_DataLoadAck, to the sender, with your_ref set) and
+   sent as SDL_DROPFILE then SDL_DROPCOMPLETE, with its RISC OS name. A
+   directory or application isn't taken: no acknowledgement, no event. */
+static void dataload_on(int window, int filetype, const char *name)
+{
+    RISCOS_PollBlock event;
+    SDL_zero(event);
+    event.message.size = 64;
+    event.message.sender = 0x1234;
+    event.message.my_ref = 77;
+    event.message.action = 3;               /* Message_DataLoad */
+    event.message.data[0] = window;         /* -2: the icon bar */
+    event.message.data[5] = filetype;
+    SDL_strlcpy((char *)&event.message.data[6], name, 236);
+    wimp_event(18, &event);                 /* User_Message_Recorded */
+}
+
+static void dataload(int filetype, const char *name) { dataload_on(-2, filetype, name); }
+
+static void test_dataload(void)
+{
+    _kernel_swi_regs r;
+    RISCOS_Message sent;
+    reset();
+    n_drop_file = n_drop_complete = 0;
+    dataload(0xFFF, "SDFS::RISCOSpi.$.Games.disc/cue");
+    CHECK(calls_to(Wimp_SendMessage, &r, &sent) == 1, "DataLoad of a file acknowledged once");
+    CHECK(r.r[0] == 17 && r.r[2] == 0x1234, "as User_Message to the sender (%d, %x)", r.r[0], r.r[2]);
+    CHECK(sent.action == 4 && sent.your_ref == 77, "Message_DataLoadAck, your_ref = my_ref (%x, %d)",
+          sent.action, sent.your_ref);
+    CHECK(n_drop_file == 1 && n_drop_complete == 1, "SDL_DROPFILE then SDL_DROPCOMPLETE (%d, %d)",
+          n_drop_file, n_drop_complete);
+    CHECK(!strcmp(dropped, "SDFS::RISCOSpi.$.Games.disc/cue"), "with the RISC OS name (%s)", dropped);
+    CHECK(drop_window == NULL && drop_complete_window == NULL, "on the icon bar: no window");
+
+    reset();
+    n_drop_file = n_drop_complete = 0;
+    dataload_on(vdata.wimp_window, 0xFFF, "SDFS::RISCOSpi.$.Games.disc2/cue");
+    CHECK(calls_to(Wimp_SendMessage, NULL, NULL) == 1 && n_drop_file == 1 && n_drop_complete == 1,
+          "DataLoad on the window: acknowledged and dropped");
+    CHECK(drop_window == vdata.wimp_sdl_window && drop_complete_window == vdata.wimp_sdl_window,
+          "with the window it landed on (%p, %p)", (void *)drop_window, (void *)drop_complete_window);
+
+    reset();
+    n_drop_file = n_drop_complete = 0;
+    SDL_EventState(SDL_DROPFILE, SDL_DISABLE);
+    dataload_on(vdata.wimp_window, 0xFFF, "SDFS::RISCOSpi.$.Games.disc/cue");
+    dataload(0xFFF, "SDFS::RISCOSpi.$.Games.disc/cue");
+    CHECK(calls_to(Wimp_SendMessage, NULL, NULL) == 0 && n_drop_file == 0 && n_drop_complete == 0,
+          "SDL_DROPFILE turned off: not acknowledged, left for others");
+    SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
+
+    reset();
+    n_drop_file = n_drop_complete = 0;
+    dataload(0x1000, "SDFS::RISCOSpi.$.Games");
+    dataload(0x2000, "SDFS::RISCOSpi.$.Apps.!Edit");
+    CHECK(calls_to(Wimp_SendMessage, NULL, NULL) == 0 && n_drop_file == 0 && n_drop_complete == 0,
+          "a directory or application isn't taken");
 }
 
 /* A full window (full screen that multitasks) has no title bar: a click on
@@ -758,7 +1054,7 @@ static void test_warp_and_relative(void)
     vdata.xeig = vdata.yeig = 1;
     vdata.has_caret = SDL_TRUE;
     RISCOS_WarpPointer(&device, &window, 160, 120);
-    CHECK(n_pointer_set == 1 && fake_ptr[0] == 100 + 2 * 160 && fake_ptr[1] == 899 - 2 * 120,
+    CHECK(n_pointer_set == 1 && fake_ptr[0] == 100 + 2 * 160 && fake_ptr[1] == ((899 - 2 * 120) & ~1),
           "warp to 160,120 in a 1:1 window: OS_Word 21,3 to %d,%d", fake_ptr[0], fake_ptr[1]);
     mouse.x = mouse.y = -1;
     RISCOS_PollMouse(&device);
@@ -790,9 +1086,18 @@ static void test_warp_and_relative(void)
     window.driverdata = NULL;
     window.w = 320; window.h = 240;
     vdata.relative_mouse = SDL_TRUE;
+    vdata.rel_discard = SDL_TRUE;       /* (as SDL_SetRelativeMouseMode leaves it) */
     RISCOS_CentrePointer(&device, &window);
     {
         int cx = fake_ptr[0], cy = fake_ptr[1];
+        CHECK((cx & 1) == 0 && (cy & 1) == 0, "relative mode: centred on a whole pixel (%d,%d)", cx, cy);
+        /* the first reading isn't a move (David Sharp: the view turned at
+           the start of play) */
+        n_rel = 0;
+        fake_ptr[0] += 300; fake_ptr[1] -= 100;
+        RISCOS_PollMouse(&device);
+        CHECK(n_rel == 0 && fake_ptr[0] == cx && fake_ptr[1] == cy,
+              "the first reading: not a move, the pointer put back in the middle");
         rel_dx = rel_dy = n_rel = 0;
         motion_x = -7;
         fake_ptr[0] += 20; fake_ptr[1] -= 10;
@@ -808,7 +1113,8 @@ static void test_warp_and_relative(void)
         RISCOS_PollMouse(&device);
         CHECK(rel_dx == 1010 && vdata.pointer_in, "a big move out of the window: still reported (%d)", rel_dx);
 
-        /* stretched 2x: two 1-pixel moves are one window pixel */
+        /* stretched 2x: a screen pixel is still one, as at 1:1: the render
+           size doesn't change how fast the view turns (David Sharp) */
         window.driverdata = &wd;
         window.w = 160; window.h = 120;
         wd.render_w = 160; wd.render_h = 120;
@@ -817,10 +1123,14 @@ static void test_warp_and_relative(void)
         rel_dx = 0;
         fake_ptr[0] = cx + 2;
         RISCOS_PollMouse(&device);
-        CHECK(rel_dx == 0, "stretched 2x: 1 screen pixel isn't a window pixel yet (%d)", rel_dx);
-        fake_ptr[0] = cx + 2;
+        CHECK(rel_dx == 1, "stretched 2x: 1 screen pixel moved, 1 reported (%d)", rel_dx);
+        fake_ptr[0] = cx + 1;           /* (half a pixel: carried over) */
+        rel_dx = 0;
         RISCOS_PollMouse(&device);
-        CHECK(rel_dx == 1, "the second makes one (%d)", rel_dx);
+        CHECK(rel_dx == 0, "half a pixel: not yet (%d)", rel_dx);
+        fake_ptr[0] = cx + 1;
+        RISCOS_PollMouse(&device);
+        CHECK(rel_dx == 1, "the other half makes one (%d)", rel_dx);
 
         /* another task has the input focus: the pointer is left alone */
         vdata.has_caret = SDL_FALSE;
@@ -829,6 +1139,9 @@ static void test_warp_and_relative(void)
         RISCOS_PollMouse(&device);
         CHECK(n_rel == 0 && n_pointer_set == 0, "without the input focus: no relative motion, pointer not moved");
         vdata.has_caret = SDL_TRUE;
+        fake_ptr[0] = cx + 600;         /* wherever the desktop left it */
+        RISCOS_PollMouse(&device);
+        CHECK(n_rel == 0 && fake_ptr[0] == cx, "the focus back: where the pointer was isn't a move, it's centred");
 
         /* full screen: the same, from the screen's middle */
         vdata.wimp_window = 0;
@@ -836,7 +1149,12 @@ static void test_warp_and_relative(void)
         window.driverdata = NULL;
         window.w = 1920; window.h = 1080;
         RISCOS_CentrePointer(&device, &window);
-        CHECK(fake_ptr[0] == 1920 && fake_ptr[1] == 2159 - 1080, "full screen: centred at %d,%d", fake_ptr[0], fake_ptr[1]);
+        CHECK(fake_ptr[0] == 1920 && fake_ptr[1] == 1078, "full screen: centred on a whole pixel at %d,%d",
+              fake_ptr[0], fake_ptr[1]);
+        n_rel = 0;
+        RISCOS_PollMouse(&device);
+        RISCOS_PollMouse(&device);
+        CHECK(n_rel == 0, "the mouse still: no drift (%d moves)", n_rel);
         rel_dx = rel_dy = 0;
         fake_ptr[0] -= 6; fake_ptr[1] += 8;
         RISCOS_PollMouse(&device);
@@ -867,7 +1185,9 @@ static void *run(void *arg)
     test_prequit_task_only();
     test_prequit_answered_no();
     test_close_and_menu();
+    test_menu_and_info();
     test_mode_change();
+    test_dataload();
     test_full_window_click();
     test_quit();
     test_keys();
