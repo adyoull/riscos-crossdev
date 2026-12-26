@@ -174,7 +174,12 @@ install_pthticker() {
   [ -s "$m" ] || { echo "no $m: UnixLib's build didn't make the module" >&2; exit 1; }
   rm -rf "$z"; mkdir -p "$z" "$RISCOS_TOOLCHAIN/riscos"
   unzip -q "$PTHTICKER_ZIP" -d "$z"
+  # The zip's folders are stored without x (rw-------): only root could
+  # read the module in them (GitHub's runner builds as a user, so the
+  # check failed there, 1.21).
+  chmod -R u+rwX "$z"
   local r="$z/PThreadTicker/!System/310/Modules/PThrTicker"
+  [ -r "$r" ] || { echo "can't read $r from $PTHTICKER_ZIP" >&2; exit 1; }
   cmp -s "$m" "$r" || {
     echo "the PThreadTicker built here differs from the release's ($PTHTICKER_ZIP)" >&2
     # What differs, for a build that can't be looked at afterwards (CI): the
