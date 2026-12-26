@@ -3,7 +3,7 @@
 # qemu-8.2.2-align-trap.patch, which makes it trap unaligned accesses the
 # way RISC OS does. Installed as $RISCOS_TOOLCHAIN/bin/qemu-arm-aligntrap
 # (so the prebuilt toolchain tarball carries it too).
-# Needs: build-essential, ninja-build, python3-venv, libglib2.0-dev (SETUP.md).
+# Needs: build-essential, ninja-build, python3-venv, libglib2.0-dev, meson (SETUP.md).
 #   qemu/build.sh
 # From riscos-ffmpeg (tests/qemu/build-qemu.sh).
 set -euo pipefail
