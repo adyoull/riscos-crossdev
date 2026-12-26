@@ -17,7 +17,8 @@
 #
 # If the build or a check fails, it still pushes the branch and opens a pull
 # request saying so (no draft release), and doesn't try that UnixLib again
-# while the branch exists: delete the branch to have it retried.
+# while the branch exists: run it by hand with force, or delete the branch,
+# to have it retried. The run's page then has the build's logs as a download.
 #
 # Needs, in Settings > Actions > General: "Workflow permissions: Read and
 # write" and "Allow GitHub Actions to create and approve pull requests".
@@ -86,7 +87,8 @@ jobs:
           else version=${old%.*}.$(( ${old##*.} + 1 )); fi
           if [ "$go" = true ]; then
             if git ls-remote --exit-code origin "refs/heads/toolchain-$version" >/dev/null; then
-              echo "The branch toolchain-$version is already there: delete it to build again."; go=false
+              if [ "$FORCE" = true ]; then echo "The branch toolchain-$version is there: force replaces it."
+              else echo "The branch toolchain-$version is already there: delete it, or run this by hand with force, to build again."; go=false; fi
             elif git ls-remote --exit-code origin "refs/tags/v$version" >/dev/null; then
               echo "v$version is already tagged: give another version."; go=false
             fi
@@ -193,7 +195,11 @@ jobs:
         run: |
           gh release view "v$WANT" -R adyoull/riscos-unixlib --json body --jq .body > "$RUNNER_TEMP/ul-notes.md" || : > "$RUNNER_TEMP/ul-notes.md"
           toolchain/release-notes.sh "$V" "$RUNNER_TEMP/ul-notes.md"
-          git push origin "HEAD:refs/heads/toolchain-$V"
+          git push -f origin "HEAD:refs/heads/toolchain-$V"
+          # A draft from an earlier try of the same version goes.
+          if [ "$(gh release view "v$V" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "v$V" --yes
+          fi
           gh release create "v$V" --draft --title "riscos-crossdev $V" --target "toolchain-$V" \
             --notes-file "out/RELEASE-NOTES-$V.md" \
             "out/riscos-crossdev-toolchain-$V-x86_64-linux.tar.xz" \
@@ -211,7 +217,12 @@ jobs:
               echo "**Merging this publishes v$V** (toolchain-publish.yml). Nothing has run on RISC OS: try the tarball on a Pi first (docs/PI-TESTING.md). Before merging, CHANGELOG.md's $V section can say what the new UnixLib changes."
             fi
           } > "$RUNNER_TEMP/pr.md"
-          gh pr create --base main --head "toolchain-$V" --title "riscos-crossdev $V (UnixLib $WANT)" --body-file "$RUNNER_TEMP/pr.md"
+          if [ "$(gh pr view "toolchain-$V" --json state --jq .state 2>/dev/null)" = OPEN ]; then
+            gh pr edit "toolchain-$V" --title "riscos-crossdev $V (UnixLib $WANT)" --body-file "$RUNNER_TEMP/pr.md"
+            gh pr ready "toolchain-$V" || true
+          else
+            gh pr create --base main --head "toolchain-$V" --title "riscos-crossdev $V (UnixLib $WANT)" --body-file "$RUNNER_TEMP/pr.md"
+          fi
 
       - name: Merge, if TOOLCHAIN_AUTO_RELEASE is on
         id: merge
@@ -221,6 +232,19 @@ jobs:
         run: |
           gh pr merge "toolchain-$V" --merge --delete-branch=false
           echo "merged=true" >> "$GITHUB_OUTPUT"
+
+      - name: Keep what a failed build left (a download on the run's page)
+        if: failure() && steps.what.outputs.go == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: toolchain-${{ steps.what.outputs.version }}-failed
+          path: |
+            toolchain/pthticker-mismatch/
+            toolchain/work/*.log
+            toolchain/work-gcc16/*.log
+            ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: If it failed, say so in a pull request
         if: failure() && steps.what.outputs.go == 'true'
@@ -239,9 +263,16 @@ jobs:
             tail -40 "$RUNNER_TEMP/build.log" 2>/dev/null || echo "(no output)"
             echo '```'
             echo
-            echo "It won't be tried again while this branch exists. Fix it here, or delete the branch to have it retried."
+            echo "The run's page has a download, toolchain-$V-failed, with the build's logs (and, if the PThreadTicker check failed, both modules)."
+            echo
+            echo "It won't be tried again while this branch exists. Fix it on main and run the workflow by hand with force, or delete the branch to have it retried the next day."
           } > "$RUNNER_TEMP/pr.md"
-          gh pr create --base main --head "toolchain-$V" --draft --title "riscos-crossdev $V (UnixLib $WANT): the build failed" --body-file "$RUNNER_TEMP/pr.md" || true
+          t="riscos-crossdev $V (UnixLib $WANT): the build failed"
+          if [ "$(gh pr view "toolchain-$V" --json state --jq .state 2>/dev/null)" = OPEN ]; then
+            gh pr edit "toolchain-$V" --title "$t" --body-file "$RUNNER_TEMP/pr.md" || true
+          else
+            gh pr create --base main --head "toolchain-$V" --draft --title "$t" --body-file "$RUNNER_TEMP/pr.md" || true
+          fi
 
   publish:
     needs: release

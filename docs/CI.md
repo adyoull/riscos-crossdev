@@ -144,8 +144,10 @@ the image. The next day the ports get their pull requests as usual.
   check passes; nothing has run on RISC OS.
 - **If a build or check fails,** it still pushes the branch and opens a
   draft pull request with the end of the output, and doesn't try that
-  UnixLib again while the branch is there. Fix it on the branch, or delete
-  the branch to have it retried.
+  UnixLib again while the branch is there. The run's page has a download
+  with the build's logs. Fix the cause on main, then run the workflow by
+  hand with "force" (it replaces the branch, and the pull request becomes
+  the real one), or delete the branch to have it retried the next day.
 - **By hand:** run it from the Actions tab, with a UnixLib tag, a version
   number, or "force" to rebuild the same UnixLib.
 - It needs "Read and write" workflow permissions and "Allow GitHub Actions

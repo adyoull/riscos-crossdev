@@ -174,8 +174,21 @@ install_pthticker() {
   [ -s "$m" ] || { echo "no $m: UnixLib's build didn't make the module" >&2; exit 1; }
   rm -rf "$z"; mkdir -p "$z" "$RISCOS_TOOLCHAIN/riscos"
   unzip -q "$PTHTICKER_ZIP" -d "$z"
-  cmp -s "$m" "$z/PThreadTicker/!System/310/Modules/PThrTicker" || {
-    echo "the PThreadTicker built here differs from the release's ($PTHTICKER_ZIP)" >&2; exit 1; }
+  local r="$z/PThreadTicker/!System/310/Modules/PThrTicker"
+  cmp -s "$m" "$r" || {
+    echo "the PThreadTicker built here differs from the release's ($PTHTICKER_ZIP)" >&2
+    # What differs, for a build that can't be looked at afterwards (CI): the
+    # two modules are kept in toolchain/pthticker-mismatch/.
+    local keep=$HERE/pthticker-mismatch
+    mkdir -p "$keep"; cp "$m" "$keep/built"; cp "$r" "$keep/release"
+    cp "$TC/gcc-10.2.0/cross-build/$T/libunixlib/pthticker.o" "$keep/built.o" 2>/dev/null || true
+    { echo "built:   $(wc -c < "$m") bytes, sha256 $(sha256sum < "$m" | cut -c1-16)"
+      echo "release: $(wc -c < "$r") bytes, sha256 $(sha256sum < "$r" | cut -c1-16)"
+      echo "differing bytes (offset, built, release; octal):"; cmp -l "$m" "$r" | head -20
+      diff <("$RISCOS_TOOLCHAIN/bin/$T-objdump" -D -b binary -marm "$m" | tail -n +8) \
+           <("$RISCOS_TOOLCHAIN/bin/$T-objdump" -D -b binary -marm "$r" | tail -n +8) | head -40
+    } 2>&1 | tee "$keep/report.txt" >&2
+    exit 1; }
   cp "$m" "$RISCOS_TOOLCHAIN/riscos/PThrTicker,ffa"
   cp "$z/PThreadTicker/ReadMe" "$RISCOS_TOOLCHAIN/riscos/PThreadTicker-ReadMe,fff"
   cp "$z/PThreadTicker/Licence" "$RISCOS_TOOLCHAIN/riscos/PThreadTicker-Licence,fff"

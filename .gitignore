@@ -21,3 +21,4 @@ __pycache__/
 build-riscos/
 build-qemu/
 build-host/
+toolchain/pthticker-mismatch/
