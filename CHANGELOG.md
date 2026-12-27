@@ -1,5 +1,13 @@
 # Changes
 
+## 1.21
+
+- **A new toolchain, 1.21, with UnixLib 5.0.3.19** (was 5.0.3.18), from
+  riscos-unixlib: see its
+  [release notes](https://github.com/adyoull/riscos-unixlib/releases/tag/v5.0.3.19).
+  Rebuild to pick it up; everything links unchanged.
+- **The optional GCC 16 toolchain, 1.21,** is rebuilt against UnixLib 5.0.3.19.
+
 ## 1.20
 
 - **A new toolchain, 1.20, with UnixLib 5.0.3.18** (was 5.0.3.17), from
