@@ -1,3 +1,3 @@
 # The prebuilt toolchain for this version of riscos-crossdev: file, sha256,
 # URL (a GitHub release asset). toolchain/install-prebuilt.sh checks it.
-riscos-crossdev-toolchain-1.20-x86_64-linux.tar.xz de062c777e6474e2d6eaa8c1fa5f84962d8136368f3f8f88efb1a29b2c155ba3 https://github.com/adyoull/riscos-crossdev/releases/download/v1.20/riscos-crossdev-toolchain-1.20-x86_64-linux.tar.xz
+riscos-crossdev-toolchain-1.21-x86_64-linux.tar.xz dfaf61da13888f715ae17b98b285972b146d722a4c41783e47978832454a58bf https://github.com/adyoull/riscos-crossdev/releases/download/v1.21/riscos-crossdev-toolchain-1.21-x86_64-linux.tar.xz

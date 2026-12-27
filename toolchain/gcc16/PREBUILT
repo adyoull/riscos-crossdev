@@ -1,4 +1,4 @@
 # The optional GCC 16 toolchain of this release: file, sha256, URL. Unpack it
 # anywhere and point RISCOS_TOOLCHAIN at it (docs/GCC16.md); the default
 # toolchain is toolchain/PREBUILT's.
-riscos-crossdev-toolchain-gcc16-1.20-x86_64-linux.tar.xz 38e1db71190980c1ae82fa546705be533bbff3ff75620b219b54d96a05e86abe https://github.com/adyoull/riscos-crossdev/releases/download/v1.20/riscos-crossdev-toolchain-gcc16-1.20-x86_64-linux.tar.xz
+riscos-crossdev-toolchain-gcc16-1.21-x86_64-linux.tar.xz 173c25c9e204a0a79030a90a9db7981b21ed0aaa897efb140d77fd6d46492a30 https://github.com/adyoull/riscos-crossdev/releases/download/v1.21/riscos-crossdev-toolchain-gcc16-1.21-x86_64-linux.tar.xz
