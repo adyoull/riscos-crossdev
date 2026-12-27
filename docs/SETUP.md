@@ -46,7 +46,7 @@ If apt says `gcc-arm-linux-gnueabihf` has unmet dependencies, install
 
 ## 2. The toolchain
 
-Use a tagged release of this repo (`git clone -b v1.20 ...`). Each tag names
+Use a tagged release of this repo (`git clone -b v1.21 ...`). Each tag names
 one toolchain tarball and its sha256 in `toolchain/PREBUILT`. When a
 release doesn't change the toolchain, it keeps the previous one's tarball:
 1.5 to 1.8.3 use 1.4's, and 1.11.1 to 1.11.3 use 1.11's. Every other
@@ -60,10 +60,10 @@ make prebuilt
 
 This downloads the tarball from the GitHub release, checks its sha256 and
 unpacks it into `toolchain/env`. If you already have the tarball:
-`toolchain/install-prebuilt.sh path/to/riscos-crossdev-toolchain-1.20-x86_64-linux.tar.xz`.
+`toolchain/install-prebuilt.sh path/to/riscos-crossdev-toolchain-1.21-x86_64-linux.tar.xz`.
 
 The optional GCC 16 toolchain is a separate tarball on the same release
-(`riscos-crossdev-toolchain-gcc16-1.20-x86_64-linux.tar.xz`): see
+(`riscos-crossdev-toolchain-gcc16-1.21-x86_64-linux.tar.xz`): see
 [GCC16.md](GCC16.md).
 
 **From source** (an hour or more; about 5 GB of disk while it builds):
@@ -96,7 +96,7 @@ The toolchain can live anywhere. Set `RISCOS_TOOLCHAIN` to its directory,
 for example to share one copy between several checkouts:
 
 ```sh
-export RISCOS_TOOLCHAIN=$HOME/riscos-toolchain-1.20
+export RISCOS_TOOLCHAIN=$HOME/riscos-toolchain-1.21
 make prebuilt       # installs there
 ```
 
