@@ -884,6 +884,8 @@ int fake_r3d_overlay_ok, fake_r3d_overlays;
 int fake_gpu_fence_done = 1, fake_gpu_fences, fake_gpu_fence_waits, fake_gpu_fences_destroyed;
 unsigned long long fake_gpu_fence_last_timeout;
 static int fake_gpu_fence_token;
+volatile int fake_fence_in_wait, fake_fence_freed_in_use, fake_fence_hold;
+#include <unistd.h>
 void *r3d_gpu_fence_create(void)
 {
     if (!fake_r3d_on || !fr_cur)
@@ -894,11 +896,17 @@ void *r3d_gpu_fence_create(void)
 int r3d_gpu_fence_wait(void *fence, unsigned long long timeout_ns)
 {
     (void) fence;
+    if (fake_fence_hold) {
+        int me = ++fake_fence_in_wait;
+        while (fake_fence_hold == 1 || (fake_fence_hold == 2 && me == 2)) usleep(1000);
+        fake_fence_in_wait--;
+    }
     fake_gpu_fence_waits++;
     fake_gpu_fence_last_timeout = timeout_ns;
     return fake_gpu_fence_done || timeout_ns == ~0ull;
 }
-void r3d_gpu_fence_destroy(void *fence) { (void) fence; fake_gpu_fences_destroyed++; }
+void r3d_gpu_fence_destroy(void *fence) { (void) fence; if (fake_fence_in_wait > 0) fake_fence_freed_in_use = 1; fake_gpu_fences_destroyed++; }
+unsigned r3d_gpu_fence_number(void *fence) { return fence ? 0x8000002Au : 0; }
 
 /* GPU library 6: a function only Mesa 26 has (GL_EXT_clear_texture's) */
 void fake_gpu_clear_tex_image_ext(void) {}
@@ -981,6 +989,47 @@ void *r3d_image_create(void *pixels, int row_bytes, int width, int height, unsig
     return malloc(4);
 }
 void r3d_image_destroy(void *image) { if (image) { fake_r3d_images--; free(image); } }
+/* (20.3.5-32) YUV images: fake_r3d_yuv the formats the GPU converts now */
+unsigned fake_r3d_yuv;
+unsigned fake_r3d_yuv_fourcc, fake_r3d_yuv_flags, fake_r3d_yuv_offsets[3], fake_r3d_yuv_pitches[3];
+int fake_r3d_yuv_w, fake_r3d_yuv_h;
+unsigned r3d_yuv_formats(void) { return fake_r3d_image ? fake_r3d_yuv : 0; }
+int fake_r3d_yuv_presents, fake_r3d_yuv_present_fail, fake_r3d_yuv_sw, fake_r3d_yuv_sh;
+int fake_r3d_present_late = -1;
+void r3d_present_late(int on) { fake_r3d_present_late = on; }
+int fake_r3d_gl_thread, fake_r3d_gl_thread_max;    /* (version 18) asked for now; the most asked for */
+void r3d_gl_thread(int n) { fake_r3d_gl_thread = n; if (n > fake_r3d_gl_thread_max) fake_r3d_gl_thread_max = n; }
+int r3d_has_gl_thread(struct r3d_context *c) { return c && fake_r3d_gl_thread_max; }
+int r3d_present_yuv(void *image, const int *rects, int n, int sw, int sh)
+{
+    (void) image; (void) rects;
+    if (fake_r3d_yuv_present_fail) return -19;
+    if (n > 0) { fake_r3d_yuv_presents++; fake_r3d_yuv_sw = sw; fake_r3d_yuv_sh = sh; }
+    return 0;
+}
+void *r3d_image_create_yuv(void *base, size_t size, int width, int height, unsigned fourcc,
+                           const unsigned *offsets, const unsigned *pitches, unsigned flags)
+{
+    (void) base; (void) size;
+    if (!fake_r3d_image || fake_r3d_fail || (flags & 2)) return NULL;  /* (full range: as the i.MX6) */
+    fake_r3d_yuv_fourcc = fourcc;
+    fake_r3d_yuv_flags = flags;
+    fake_r3d_yuv_w = width;
+    fake_r3d_yuv_h = height;
+    memcpy(fake_r3d_yuv_offsets, offsets, sizeof fake_r3d_yuv_offsets);
+    memcpy(fake_r3d_yuv_pitches, pitches, sizeof fake_r3d_yuv_pitches);
+    fake_r3d_images++;
+    return malloc(4);
+}
+int fake_r3d_damage_n = -1, fake_r3d_damage_r[4];
+void *fake_r3d_damage_image;
+int r3d_image_damage(void *image, const int *rects, int n)
+{
+    fake_r3d_damage_image = image;
+    fake_r3d_damage_n = n;
+    if (n > 0) memcpy(fake_r3d_damage_r, rects, sizeof fake_r3d_damage_r);
+    return 0;
+}
 void r3d_image_target(int renderbuffer, unsigned target, void *image)
 { (void) target; fake_r3d_image_target = renderbuffer; fake_r3d_image_last = image; }
 #endif /* FAKE_NO_R3D */
