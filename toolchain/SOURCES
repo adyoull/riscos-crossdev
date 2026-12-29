@@ -9,9 +9,9 @@ binutils_2.30.orig.tar.xz 6e46b8aeae2f727a36f0bd9505e405768a72218f1796f0d09757d4
 gmp_6.2.1+dfsg.orig.tar.xz c6ba08e3f079260ab90ff44ab8801eae134cd62cd78f4aa56317c0e70daa40cb https://archive.ubuntu.com/ubuntu/pool/main/g/gmp/gmp_6.2.1+dfsg.orig.tar.xz
 mpfr4_4.1.0.orig.tar.xz 0c98a3f1732ff6ca4ea690552079da9c597872d30e96ec28414ee23c95558a7f https://archive.ubuntu.com/ubuntu/pool/main/m/mpfr4/mpfr4_4.1.0.orig.tar.xz
 mpclib3_1.2.1.orig.tar.gz 17503d2c395dfcf106b622dc142683c1199431d095367c6aacba6eec30340459 https://archive.ubuntu.com/ubuntu/pool/main/m/mpclib3/mpclib3_1.2.1.orig.tar.gz
-# UnixLib 5.0.3.19 (github.com/adyoull/riscos-unixlib, tag v5.0.3.19): the whole
+# UnixLib 5.0.3.21 (github.com/adyoull/riscos-unixlib, tag v5.0.3.21): the whole
 # change set against GCCSDK's UnixLib, applied to the gccsdk tree.
 # The same release's PThreadTicker zip: its ReadMe and Licence go with the
 # module the build makes, and the build checks its module is the same.
-PThreadTicker-0.04.zip b5142d32b0c5537caecb896ac2d4dfdd41c0dd3d8c2afc533dbe7038c088f205 https://github.com/adyoull/riscos-unixlib/releases/download/v5.0.3.19/PThreadTicker-0.04.zip
-unixlib-riscos-5.0.3.19.diff 9561646bc76cdd0bccf3352614c5e6698cea1fac8bfe599debfbbfcc9c2f6be3 https://github.com/adyoull/riscos-unixlib/releases/download/v5.0.3.19/unixlib-riscos.diff
+PThreadTicker-0.04.zip dd578d6d46038fdc131c8bf7af1137e32c98f71ed426c2bac1eafd57e94fd6ef https://github.com/adyoull/riscos-unixlib/releases/download/v5.0.3.21/PThreadTicker-0.04.zip
+unixlib-riscos-5.0.3.21.diff a7f0f475ae00412db2c7c3bf35d7275c42cfbcace5f330977d27101afd9f19e8 https://github.com/adyoull/riscos-unixlib/releases/download/v5.0.3.21/unixlib-riscos.diff
