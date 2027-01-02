@@ -1,4 +1,4 @@
 # The riscos-mesa devkit this version of riscos-crossdev is tested with:
 # file, sha256, URL (a riscos-mesa GitHub release asset). devkit/install.sh
 # checks it. OpenGL (OSMesa), EGL, GLES, GLU, SDL2, freeglut, OpenAL, zlib.
-riscos-mesa-devkit-20.3.5-38.tgz d9ca71129695919702d6e92fb15f49626fe2ee594820dd6350ab24c03de6592f https://github.com/adyoull/riscos-mesa/releases/download/v20.3.5-38/riscos-mesa-devkit-20.3.5-38.tgz
+riscos-mesa-devkit-20.3.5-40.tgz 93abd14aa9f38649dc0ed231efbe05751a8197bde282251750c98e5bab819190 https://github.com/adyoull/riscos-mesa/releases/download/v20.3.5-40/riscos-mesa-devkit-20.3.5-40.tgz
